@@ -1,18 +1,15 @@
 # Guia de Publicação — Google Play Console (Meu Busão)
 
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
-- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.3.0-release.aab` (Android App Bundle assinado, `versionCode 4`, `versionName 1.3.0`, `targetSdk 35`, `minSdk 24`).
+- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.3.1-release.aab` (Android App Bundle assinado, `versionCode 5`, `versionName 1.3.1`, `targetSdk 35`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
 - **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (Alias: `meubusao`, Senha padrão: `MeuBusaoBH2026`). *Ative o Play App Signing ao criar o app no Console.*
 
-## 2. Configurar seus IDs reais do AdMob antes de publicar em Produção
-> **Importante:** O build atual usa os **IDs oficiais de teste do Google AdMob** (para que o banner real de teste apareça sem risco de bloqueio). Antes de enviar a versão final de produção:
-1. Acesse **https://admob.google.com** (com a mesma conta Google do seu AdSense).
-2. Clique em **Apps → Adicionar app → Android** e crie o app **Meu Busão**.
-3. Copie o **ID do app** (`ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY`).
-4. Crie um bloco de anúncio do tipo **Banner** e copie o **ID do bloco** (`ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ`).
-5. Atualize esses 2 valores em `android/ads.properties` e rode `bash android/build_apk.sh` para gerar o `.aab` de produção!
-6. Atualize também o seu Publisher ID (`pub-XXXXXXXXXXXXXXXX`) em `public/app-ads.txt`, `public/ads.txt` e `public/ads-config.js` (para o banner AdSense na web `routegenpro.com`).
+## 2. Google AdMob (Configurado com IDs reais de produção!)
+- **ID do aplicativo:** `ca-app-pub-9195249549051056~6819212604`
+- **ID do bloco Banner (rodapé):** `ca-app-pub-9195249549051056/5015176345`
+- **`app-ads.txt` e `ads.txt`:** Já configurados com `google.com, pub-9195249549051056, DIRECT, f08c47fec0942fa0`.
+- **Após o app ser aprovado na Google Play:** volte em **AdMob → Apps → Meu Busão → Configurações do app** e vincule à Google Play Store para liberar a veiculação completa dos anúncios.
 
 ---
 

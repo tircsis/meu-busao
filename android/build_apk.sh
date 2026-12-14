@@ -41,8 +41,8 @@ cd "$ANDROID_DIR"
 gradle :app:bundleRelease :app:assembleRelease --no-daemon
 
 echo "=== [5/5] Copiando artefatos assinados para releases/ ==="
-cp -f "$ANDROID_DIR/app/build/outputs/bundle/release/app-release.aab" "$RELEASE_DIR/MeuBusao-v1.3.0-release.aab"
-cp -f "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "$RELEASE_DIR/MeuBusao-v1.3.0-release.apk"
+cp -f "$ANDROID_DIR/app/build/outputs/bundle/release/app-release.aab" "$RELEASE_DIR/MeuBusao-v1.3.1-release.aab"
+cp -f "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "$RELEASE_DIR/MeuBusao-v1.3.1-release.apk"
 
-ls -lh "$RELEASE_DIR/MeuBusao-v1.3.0-release.aab" "$RELEASE_DIR/MeuBusao-v1.3.0-release.apk"
+ls -lh "$RELEASE_DIR/MeuBusao-v1.3.1-release.aab" "$RELEASE_DIR/MeuBusao-v1.3.1-release.apk"
 echo "=== BUILD CONCLUÍDO COM SUCESSO ==="

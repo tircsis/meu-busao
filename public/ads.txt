@@ -1,3 +1,2 @@
-# Substitua pub-0000000000000000 pelo seu ID de editor do Google AdSense (sem o prefixo "ca-")
-# Exemplo: google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0
-google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+# Autorização oficial Google AdSense — Meu Busão (routegenpro.com)
+google.com, pub-9195249549051056, DIRECT, f08c47fec0942fa0

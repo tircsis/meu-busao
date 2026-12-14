@@ -1,3 +1,2 @@
-# Substitua pub-0000000000000000 pelo seu ID de editor do Google AdMob / AdSense (sem o prefixo "ca-")
-# Exemplo: google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0
-google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+# Autorização oficial Google AdMob / AdSense — Meu Busão (br.com.meubusao.bh)
+google.com, pub-9195249549051056, DIRECT, f08c47fec0942fa0

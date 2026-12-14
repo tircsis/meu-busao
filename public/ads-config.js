@@ -5,8 +5,8 @@
         Dentro do app Android, o banner nativo é gerenciado pelo AdMob SDK.
    ========================================================================== */
 window.MEUBUSAO_WEB_ADS = {
-  // Substitua pelo seu Publisher ID real do Google AdSense (ex: "ca-pub-1234567890123456")
-  adsenseClient: "",
-  // Substitua pelo ID do bloco de anúncio Display/Banner (ex: "1234567890")
+  // Publisher ID real do Google AdSense / AdMob
+  adsenseClient: "ca-pub-9195249549051056",
+  // Opcional: preencha com o ID do bloco Display/Banner criado no Google AdSense para ativar o banner no site routegenpro.com
   adsenseBannerSlot: "",
 };
