@@ -8,6 +8,8 @@
   const STORAGE_FAVS = "meubusao_favorites_v1";
   const STORAGE_RECENT = "meubusao_recent_v1";
   const STORAGE_GMAPS_KEY = "meubusao_gmaps_key_v1";
+  const STORAGE_MY_STOPS = "meubusao_my_stops_v1";
+  const STORAGE_ALARMS = "meubusao_alarms_v1";
 
   const state = {
     allLines: [],
@@ -15,6 +17,9 @@
     searchQuery: "",
     favorites: loadJSON(STORAGE_FAVS, []),
     recent: loadJSON(STORAGE_RECENT, []),
+    myStops: loadJSON(STORAGE_MY_STOPS, {}), // direction_key -> { stop_name, street_name, seq, lat, lon, time_offset_min }
+    alarms: loadJSON(STORAGE_ALARMS, []),
+    firedAlarmsToday: {}, // alarmId + dateKey -> true
 
     currentView: "browser", // 'browser' | 'line'
     activeTab: "schedule", // 'schedule' | 'itinerary' | 'map'
@@ -48,6 +53,8 @@
     btnHome: $("btn-home"),
     clockBox: $("live-clock-box"),
     clockTime: $("clock-time"),
+    btnAlarmsHeader: $("btn-alarms-header"),
+    headerAlarmCount: $("header-alarm-count"),
     btnSettings: $("btn-settings"),
 
     searchInput: $("line-search-input"),
@@ -58,6 +65,11 @@
     simBanner: $("sim-time-banner"),
     simTimeLabel: $("sim-time-label"),
     btnResetNow: $("btn-reset-now"),
+
+    alarmRingBanner: $("alarm-ring-banner"),
+    alarmRingTitle: $("alarm-ring-title"),
+    alarmRingBody: $("alarm-ring-body"),
+    btnDismissRing: $("btn-dismiss-ring"),
 
     viewBrowser: $("view-browser"),
     viewLine: $("view-line"),
@@ -71,11 +83,13 @@
     linesList: $("lines-list"),
 
     btnBackList: $("btn-back-list"),
+    btnAlarmLine: $("btn-alarm-line"),
     btnFavorite: $("btn-favorite"),
     btnSumobOfficial: $("btn-sumob-official"),
     detailLineBadge: $("detail-line-badge"),
     detailLineName: $("detail-line-name"),
     detailLineMeta: $("detail-line-meta"),
+    busFleetStrip: $("bus-fleet-strip"),
     directionTabs: $("direction-tabs"),
 
     panelSchedule: $("panel-schedule"),
@@ -91,6 +105,8 @@
     intervalProgressWrap: $("interval-progress-wrap"),
     intervalProgressFill: $("interval-progress-fill"),
     nextBusNeighbors: $("next-bus-neighbors"),
+    myStopEtaCard: $("my-stop-eta-card"),
+    btnPromptMyStop: $("btn-prompt-my-stop"),
     selectedSlotBanner: $("selected-slot-banner"),
     scheduleHeading: $("schedule-heading"),
     scheduleSummaryText: $("schedule-summary-text"),
@@ -109,6 +125,22 @@
     gmapsIframe: $("gmaps-iframe"),
     mapRouteSummary: $("map-route-summary"),
     btnOpenGoogleMaps: $("btn-open-google-maps"),
+
+    alarmModal: $("alarm-modal"),
+    btnCloseAlarmModal: $("btn-close-alarm-modal"),
+    alarmCreateBlock: $("alarm-create-block"),
+    alarmFormHeading: $("alarm-form-heading"),
+    alarmFormSub: $("alarm-form-sub"),
+    alarmTimeSelect: $("alarm-time-select"),
+    alarmRefField: $("alarm-ref-field"),
+    alarmRefSelect: $("alarm-ref-select"),
+    alarmLeadSelect: $("alarm-lead-select"),
+    alarmRepeatSelect: $("alarm-repeat-select"),
+    alarmPreviewBox: $("alarm-preview-box"),
+    btnSaveAlarm: $("btn-save-alarm"),
+    btnTestAlarmSound: $("btn-test-alarm-sound"),
+    alarmFeedback: $("alarm-feedback"),
+    alarmsListContainer: $("alarms-list-container"),
 
     settingsModal: $("settings-modal"),
     btnCloseSettings: $("btn-close-settings"),
@@ -527,12 +559,32 @@
       .join("");
   }
 
+  function isMoveRoute(route) {
+    if (!route) return false;
+    return String(route.color || "").replace("#", "").toUpperCase() === "BED000";
+  }
+
+  function routePillClass(route) {
+    if (!route) return "";
+    if (route.is_suplementar) return "suplementar";
+    if (isMoveRoute(route)) return "move-bus";
+    return "";
+  }
+
+  function routeFleetLabel(route) {
+    if (!route) return "Convencional";
+    if (route.is_suplementar) return "Suplementar";
+    if (isMoveRoute(route)) return "MOVE";
+    return "Alimentadora / Conv.";
+  }
+
   function filterLines(query, category) {
     const q = (query || "").trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
 
     let list = state.allLines.filter((l) => {
-      if (category === "convencional" && l.is_suplementar) return false;
+      if (category === "move" && !isMoveRoute(l)) return false;
+      if (category === "convencional" && (l.is_suplementar || isMoveRoute(l))) return false;
       if (category === "suplementar" && !l.is_suplementar) return false;
       if (category === "favorites" && !state.favorites.includes(l.short_name)) return false;
 
@@ -577,15 +629,14 @@
       return;
     }
 
-    // Renderiza lista otimizada (até 400 linhas é super leve)
     el.linesList.innerHTML = filtered
       .map((l) => {
         const isFav = state.favorites.includes(l.short_name);
-        const typeLabel = l.is_suplementar ? "Suplementar" : "Convencional / MOVE";
+        const typeLabel = routeFleetLabel(l);
         const fareTxt = formatFare(l.fare);
         return `
           <button class="line-row-card" type="button" data-code="${escapeHtml(l.short_name)}" role="listitem">
-            <span class="line-pill ${l.is_suplementar ? "suplementar" : ""}">${escapeHtml(l.short_name)}</span>
+            <span class="line-pill ${routePillClass(l)}">${escapeHtml(l.short_name)}</span>
             <span class="line-row-info">
               <span class="line-row-name">${escapeHtml(l.long_name)}</span>
               <span class="line-row-sub">
@@ -617,10 +668,10 @@
       .map(
         (l) => `
         <button class="dropdown-item" type="button" data-code="${escapeHtml(l.short_name)}" role="option">
-          <span class="line-pill ${l.is_suplementar ? "suplementar" : ""}">${escapeHtml(l.short_name)}</span>
+          <span class="line-pill ${routePillClass(l)}">${escapeHtml(l.short_name)}</span>
           <span class="line-row-info">
             <span class="line-row-name">${escapeHtml(l.long_name)}</span>
-            <span class="line-row-sub">${l.is_suplementar ? "Suplementar" : "Convencional"} ${l.fare ? "• " + formatFare(l.fare) : ""}</span>
+            <span class="line-row-sub">${routeFleetLabel(l)} ${l.fare ? "• " + formatFare(l.fare) : ""}</span>
           </span>
         </button>
       `
@@ -630,19 +681,22 @@
   }
 
   /* ------------------------------------------------------------------------
-     Line Detail View — Header & Directions
+     Line Detail View — Header, Bus Artwork & Directions
      ------------------------------------------------------------------------ */
 
   function renderLineHeader() {
     const { route, directions } = state.lineData;
 
     el.detailLineBadge.textContent = route.short_name;
-    el.detailLineBadge.classList.toggle("suplementar", Boolean(route.is_suplementar));
+    el.detailLineBadge.classList.remove("suplementar", "move-bus");
+    const pCls = routePillClass(route);
+    if (pCls) el.detailLineBadge.classList.add(pCls);
+
     el.detailLineName.textContent = route.long_name;
     el.btnSumobOfficial.href = route.sumob_url || "https://portalsumob.pbh.gov.br/quadrodehorario";
 
     const pills = [];
-    pills.push(`<span class="meta-chip">${route.is_suplementar ? "Suplementar" : "Convencional / MOVE"}</span>`);
+    pills.push(`<span class="meta-chip">${routeFleetLabel(route)}</span>`);
     if (route.fare !== null && route.fare !== undefined) {
       pills.push(`<span class="meta-chip fare">${formatFare(route.fare)}</span>`);
     }
@@ -652,6 +706,19 @@
     }
     el.detailLineMeta.innerHTML = pills.join("");
 
+    // Renderiza a arte pequena do ônibus real da linha (MOVE / Alimentadora cinza e azul / Suplementar)
+    if (el.busFleetStrip && window.MEUBUSAO_BUS_ART) {
+      const fleet = window.MEUBUSAO_BUS_ART.getFleetMeta(route);
+      el.busFleetStrip.className = `bus-fleet-strip ${fleet.cssClass}`;
+      el.busFleetStrip.innerHTML = `
+        ${window.MEUBUSAO_BUS_ART.renderBusSvg(route)}
+        <div class="bus-fleet-info">
+          <span class="bus-fleet-title">${escapeHtml(fleet.title)}</span>
+          <span class="bus-fleet-desc">${escapeHtml(fleet.desc)}</span>
+        </div>
+      `;
+    }
+
     updateFavoriteButton();
 
     el.directionTabs.innerHTML = directions
@@ -659,7 +726,8 @@
         const isActive = d.direction_key === state.activeDirectionKey;
         const dur = d.avg_duration_min ? `~${d.avg_duration_min} min` : "";
         const stopsTxt = d.stops_count ? `${d.stops_count} paradas` : "";
-        const sub = [stopsTxt, dur].filter(Boolean).join(" • ");
+        const hasMyStop = Boolean(state.myStops[d.direction_key]);
+        const sub = [stopsTxt, dur, hasMyStop ? "📍 Meu Ponto" : ""].filter(Boolean).join(" • ");
         return `
           <button class="dir-tab-btn ${isActive ? "active" : ""}" type="button" data-dir-key="${escapeHtml(d.direction_key)}">
             <span class="dir-tab-title">${escapeHtml(d.direction_name)}</span>
@@ -682,10 +750,128 @@
     el.panelItinerary.classList.toggle("hidden", tab !== "itinerary");
     el.panelMap.classList.toggle("hidden", tab !== "map");
 
-    if (tab === "itinerary") {
+    if (tab === "schedule") {
+      renderSchedulePanel(false);
+    } else if (tab === "itinerary") {
       renderItineraryPanel();
     } else if (tab === "map") {
       renderMapPanel();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     My Stop ("Meu Ponto") — Previsão média de chegada no ponto do usuário
+     ------------------------------------------------------------------------ */
+
+  function getActiveMyStop() {
+    if (!state.activeDirectionKey) return null;
+    return state.myStops[state.activeDirectionKey] || null;
+  }
+
+  function setMyStopForActiveDirection(stopData) {
+    if (!state.activeDirectionKey) return;
+    if (!stopData) {
+      delete state.myStops[state.activeDirectionKey];
+    } else {
+      state.myStops[state.activeDirectionKey] = {
+        stop_name: stopData.stop_name,
+        street_name: stopData.street_name || stopData.stop_name,
+        seq: Number(stopData.seq || 1),
+        lat: Number(stopData.lat),
+        lon: Number(stopData.lon),
+        time_offset_min: Number(stopData.time_offset_min || 0),
+      };
+    }
+    saveJSON(STORAGE_MY_STOPS, state.myStops);
+    renderLineHeader();
+    if (state.activeTab === "schedule") renderSchedulePanel(false);
+    else if (state.activeTab === "itinerary") renderItineraryPanel();
+  }
+
+  function renderMyStopEtaCard(slots, dirObj, bh) {
+    const myStop = getActiveMyStop();
+    if (!myStop || !slots || slots.length === 0) {
+      el.myStopEtaCard.classList.add("hidden");
+      if (slots && slots.length > 0) {
+        el.btnPromptMyStop.classList.remove("hidden");
+      } else {
+        el.btnPromptMyStop.classList.add("hidden");
+      }
+      return;
+    }
+
+    el.btnPromptMyStop.classList.add("hidden");
+    el.myStopEtaCard.classList.remove("hidden");
+
+    const offset = Number(myStop.time_offset_min || 0);
+    const isViewingToday = state.activeDay === bh.todayType;
+
+    // Encontra o primeiro ônibus cujo horário de passagem NO SEU PONTO ainda não passou!
+    // (Isso inclui ônibus que já saíram do ponto inicial e estão a caminho do seu ponto!)
+    let nextIdx = slots.findIndex((s) => s.minutes + offset >= bh.minutes);
+    let wrapsTomorrow = false;
+    if (nextIdx === -1) {
+      nextIdx = 0;
+      wrapsTomorrow = true;
+    }
+
+    const bus = slots[nextIdx];
+    const afterBus = nextIdx + 1 < slots.length ? slots[nextIdx + 1] : null;
+    const etaTotalMin = bus.minutes + offset;
+    const etaHHMM = formatMinutesHHMM(etaTotalMin);
+    const waitMin = wrapsTomorrow ? (1440 - bh.minutes) + etaTotalMin : etaTotalMin - bh.minutes;
+    const alreadyDepartedPC = !wrapsTomorrow && bus.minutes <= bh.minutes && isViewingToday;
+
+    const statusBadge = alreadyDepartedPC
+      ? "📍 SEU PONTO • ÔNIBUS A CAMINHO"
+      : wrapsTomorrow
+        ? "📍 SEU PONTO • AMANHÃ CEDO"
+        : "📍 PREVISÃO NO SEU PONTO";
+
+    const countdownTxt = waitMin <= 0 ? "Chegando agora!" : `Chega ${formatDurationDiff(waitMin)}`;
+    const afterTxt = afterBus
+      ? ` • Próximo no ponto: <strong>${formatMinutesHHMM(afterBus.minutes + offset)}</strong>`
+      : "";
+
+    el.myStopEtaCard.innerHTML = `
+      <div class="my-stop-eta-head">
+        <span class="my-stop-badge">${statusBadge}</span>
+      </div>
+      <div class="my-stop-name">${escapeHtml(myStop.stop_name)}</div>
+      <div class="my-stop-eta-main">
+        <span class="my-stop-eta-time">${etaHHMM}</span>
+        <span class="my-stop-eta-countdown">${countdownTxt}</span>
+      </div>
+      <div class="my-stop-eta-detail">
+        Saída do ponto inicial às <strong>${bus.time}</strong> + tempo médio de <strong>${offset} min</strong> até o seu ponto${afterTxt}.
+      </div>
+      <div class="my-stop-actions">
+        <button type="button" class="my-stop-action-btn primary" id="btn-mystop-alarm" data-slot-idx="${nextIdx}">🔔 Alarme p/ este ponto</button>
+        <button type="button" class="my-stop-action-btn" id="btn-mystop-map">Ver no mapa</button>
+        <button type="button" class="my-stop-action-btn" id="btn-mystop-change">Trocar ponto</button>
+        <button type="button" class="my-stop-action-btn danger" id="btn-mystop-remove">Remover</button>
+      </div>
+    `;
+
+    const btnAlarm = $("btn-mystop-alarm");
+    if (btnAlarm) {
+      btnAlarm.addEventListener("click", () => openAlarmModal(nextIdx, "stop"));
+    }
+    const btnMap = $("btn-mystop-map");
+    if (btnMap) {
+      btnMap.addEventListener("click", () => {
+        state.mapMode = "interactive";
+        setActiveTab("map");
+        renderMapPanel({ lat: myStop.lat, lon: myStop.lon, name: `Meu Ponto: ${myStop.stop_name}` });
+      });
+    }
+    const btnChange = $("btn-mystop-change");
+    if (btnChange) {
+      btnChange.addEventListener("click", () => setActiveTab("itinerary"));
+    }
+    const btnRemove = $("btn-mystop-remove");
+    if (btnRemove) {
+      btnRemove.addEventListener("click", () => setMyStopForActiveDirection(null));
     }
   }
 
@@ -730,12 +916,12 @@
       el.intervalProgressWrap.classList.add("hidden");
       el.nextBusNeighbors.innerHTML = "";
       el.btnJumpCurrent.classList.add("hidden");
+      el.myStopEtaCard.classList.add("hidden");
+      el.btnPromptMyStop.classList.add("hidden");
       el.scheduleGrid.innerHTML = `<div class="empty-state">Nenhuma partida programada para <strong>${dayLabel(state.activeDay)}</strong> neste ponto de controle. Experimente alternar o dia ou o sentido acima.</div>`;
       return;
     }
 
-    // Encontrar o horário atual/próximo em relação a bh.minutes
-    // Atenção: horários GTFS após meia-noite podem vir como >= 1440 (ex: 24:15 = 1455)
     let nextIdx = slots.findIndex((s) => s.minutes >= bh.minutes);
     let wrapsTomorrow = false;
     if (nextIdx === -1) {
@@ -798,6 +984,9 @@
       : `<span class="neighbor-item">Última saída do dia</span>`;
     el.nextBusNeighbors.innerHTML = `${prevHtml}${afterHtml}`;
 
+    // Card "Meu Ponto" (tempo médio de chegada no ponto marcado)
+    renderMyStopEtaCard(slots, dirObj, bh);
+
     // Agrupar grade por hora (00h..23h)
     const groups = new Map();
     slots.forEach((slot, idx) => {
@@ -840,11 +1029,6 @@
     }
 
     el.scheduleGrid.innerHTML = gridParts.join("");
-
-    if (autoScrollToCurrent) {
-      // Mantém o card "Próxima Saída Agora" visível no topo sem rolar de forma brusca;
-      // o usuário pode clicar em "Ver na grade ↓" para pular direto para a hora na tabela.
-    }
   }
 
   function showSelectedSlotDetails(idx) {
@@ -855,19 +1039,33 @@
 
     state.selectedSlotIndex = idx;
     const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+    const myStop = getActiveMyStop();
     const dur = slot.duration || (dirObj ? dirObj.avg_duration_min : 0);
-    const arrivalStr = dur > 0 ? ` • Chegada prevista às <strong>${formatMinutesHHMM(slot.minutes + dur)}</strong> (~${dur} min)` : "";
-    const subStr = slot.subline ? ` • Sublinha ${escapeHtml(slot.subline)}` : "";
+
+    let extraStr = "";
+    if (myStop) {
+      extraStr = ` • No seu ponto: <strong>${formatMinutesHHMM(slot.minutes + myStop.time_offset_min)}</strong> (+${myStop.time_offset_min} min)`;
+    } else if (dur > 0) {
+      extraStr = ` • Fim est. <strong>${formatMinutesHHMM(slot.minutes + dur)}</strong> (~${dur} min)`;
+    }
 
     el.selectedSlotBanner.innerHTML = `
-      <span>Saída <strong>${slot.time}</strong>${arrivalStr}${subStr}</span>
-      <button type="button" id="btn-close-slot-banner" class="clear-btn" aria-label="Fechar">✕</button>
+      <span>Saída <strong>${slot.time}</strong>${extraStr}</span>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button type="button" id="btn-slot-create-alarm" class="slot-alarm-mini">🔔 Alarme</button>
+        <button type="button" id="btn-close-slot-banner" class="clear-btn" aria-label="Fechar">✕</button>
+      </div>
     `;
     el.selectedSlotBanner.classList.remove("hidden");
 
     document.querySelectorAll(".time-slot.selected-slot").forEach((b) => b.classList.remove("selected-slot"));
     const btn = el.scheduleGrid.querySelector(`[data-slot-idx="${idx}"]`);
     if (btn) btn.classList.add("selected-slot");
+
+    const alarmBtn = $("btn-slot-create-alarm");
+    if (alarmBtn) {
+      alarmBtn.addEventListener("click", () => openAlarmModal(idx, myStop ? "stop" : "pc"));
+    }
 
     const closeBtn = $("btn-close-slot-banner");
     if (closeBtn) {
@@ -880,7 +1078,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Itinerary Panel (Streets & Stops)
+     Itinerary Panel (Streets & Stops + "Meu Ponto")
      ------------------------------------------------------------------------ */
 
   async function renderItineraryPanel() {
@@ -894,6 +1092,7 @@
     }
 
     const q = state.itinFilter.trim().toLowerCase();
+    const myStop = getActiveMyStop();
 
     if (state.itinMode === "streets") {
       const streets = (data.streets || []).filter((s) => !q || s.toLowerCase().includes(q));
@@ -906,20 +1105,34 @@
         .map((street, i) => {
           const isFirst = i === 0 && !q;
           const isLast = i === streets.length - 1 && !q;
-          // Encontrar primeira parada nesta rua para focar no mapa ao clicar
           const matchStop = (data.stops || []).find((st) => st.street_name.toLowerCase() === street.toLowerCase());
-          const latAttr = matchStop ? `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}"` : "";
+          const isMine =
+            myStop &&
+            ((matchStop && myStop.seq === matchStop.seq) ||
+              myStop.street_name.toLowerCase() === street.toLowerCase());
+          const latAttr = matchStop
+            ? `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}"`
+            : "";
+          const markAttrs = matchStop
+            ? `data-mark-stop="1" data-seq="${matchStop.seq}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-offset="${matchStop.time_offset_min}"`
+            : "";
           const badge = isFirst ? "Ponto inicial" : isLast ? "Ponto final" : `Via ${i + 1}`;
           return `
-            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""}">
+            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
               <span class="timeline-dot"></span>
-              <button class="timeline-btn" type="button" ${latAttr}>
-                <span>
-                  <span class="timeline-title">${escapeHtml(street)}</span>
-                  <span class="timeline-sub">${badge} • toque para ver no mapa</span>
-                </span>
-                ${matchStop ? `<span class="timeline-offset">+${matchStop.time_offset_min} min</span>` : ""}
-              </button>
+              <div class="timeline-row-wrap">
+                <button class="timeline-btn" type="button" ${latAttr}>
+                  <span>
+                    <span class="timeline-title">${escapeHtml(street)}</span>
+                    <span class="timeline-sub">${badge}${matchStop ? ` • +${matchStop.time_offset_min} min da saída` : ""}</span>
+                  </span>
+                </button>
+                ${
+                  matchStop
+                    ? `<button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>`
+                    : ""
+                }
+              </div>
             </li>
           `;
         })
@@ -936,19 +1149,23 @@
       }
 
       const html = stops
-        .map((st, i) => {
+        .map((st) => {
           const isFirst = st.seq === 1;
           const isLast = st.seq === data.stops.length;
+          const isMine = myStop && myStop.seq === st.seq;
+          const markAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(st.street_name)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
           return `
-            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""}">
+            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
               <span class="timeline-dot"></span>
-              <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}">
-                <span>
-                  <span class="timeline-title">${escapeHtml(st.stop_name)}</span>
-                  <span class="timeline-sub">Parada #${st.seq}${isFirst ? " • Partida" : isLast ? " • Ponto final" : ""}</span>
-                </span>
-                <span class="timeline-offset">+${st.time_offset_min} min</span>
-              </button>
+              <div class="timeline-row-wrap">
+                <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}">
+                  <span>
+                    <span class="timeline-title">${escapeHtml(st.stop_name)}</span>
+                    <span class="timeline-sub">Parada #${st.seq} • +${st.time_offset_min} min da saída</span>
+                  </span>
+                </button>
+                <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
+              </div>
             </li>
           `;
         })
@@ -1433,8 +1650,27 @@
 
     el.btnSeeRouteMap.addEventListener("click", () => setActiveTab("map"));
 
-    // Clique em rua/parada no itinerário -> abre no mapa focado naquele ponto!
+    // Clique no itinerário: marcar "Meu Ponto" OU abrir o ponto no mapa
     el.itineraryContent.addEventListener("click", (e) => {
+      const markBtn = e.target.closest("[data-mark-stop]");
+      if (markBtn) {
+        e.stopPropagation();
+        const cur = getActiveMyStop();
+        const seq = Number(markBtn.dataset.seq);
+        if (cur && cur.seq === seq) {
+          setMyStopForActiveDirection(null);
+        } else {
+          setMyStopForActiveDirection({
+            seq,
+            stop_name: markBtn.dataset.stopName,
+            street_name: markBtn.dataset.streetName,
+            lat: parseFloat(markBtn.dataset.lat),
+            lon: parseFloat(markBtn.dataset.lon),
+            time_offset_min: Number(markBtn.dataset.offset || 0),
+          });
+        }
+        return;
+      }
       const btn = e.target.closest("[data-lat]");
       if (!btn) return;
       const lat = parseFloat(btn.dataset.lat);
@@ -1444,6 +1680,36 @@
       setActiveTab("map");
       renderMapPanel({ lat, lon, name });
     });
+
+    // Atalho "Marque seu ponto no Itinerário"
+    if (el.btnPromptMyStop) {
+      el.btnPromptMyStop.addEventListener("click", () => setActiveTab("itinerary"));
+    }
+
+    // Alarmes: abrir modal pelo cabeçalho ou pela linha
+    if (el.btnAlarmsHeader) {
+      el.btnAlarmsHeader.addEventListener("click", () => openAlarmModal(null));
+    }
+    if (el.btnAlarmLine) {
+      el.btnAlarmLine.addEventListener("click", () => openAlarmModal(null));
+    }
+    if (el.btnCloseAlarmModal) {
+      el.btnCloseAlarmModal.addEventListener("click", closeAlarmModal);
+    }
+    if (el.alarmModal) {
+      el.alarmModal.addEventListener("click", (e) => {
+        if (e.target === el.alarmModal) closeAlarmModal();
+      });
+    }
+    if (el.alarmTimeSelect) el.alarmTimeSelect.addEventListener("change", updateAlarmPreview);
+    if (el.alarmRefSelect) el.alarmRefSelect.addEventListener("change", updateAlarmPreview);
+    if (el.alarmLeadSelect) el.alarmLeadSelect.addEventListener("change", updateAlarmPreview);
+    if (el.alarmRepeatSelect) el.alarmRepeatSelect.addEventListener("change", updateAlarmPreview);
+    if (el.btnSaveAlarm) el.btnSaveAlarm.addEventListener("click", saveNewAlarm);
+    if (el.btnTestAlarmSound) el.btnTestAlarmSound.addEventListener("click", testAlarmNow);
+    if (el.btnDismissRing) {
+      el.btnDismissRing.addEventListener("click", () => el.alarmRingBanner.classList.add("hidden"));
+    }
 
     // Mapa: alternar Trajeto Interativo vs Google Maps Embed
     document.querySelectorAll(".map-mode-btn").forEach((btn) => {
@@ -1516,6 +1782,345 @@
   }
 
   /* ------------------------------------------------------------------------
+     Alarmes de Ônibus Favorito + Sinal Sonoro + Push Notification (Web & Android)
+     ------------------------------------------------------------------------ */
+
+  function hasNativeAndroidAlarm() {
+    return Boolean(window.MeuBusaoAlarm && typeof window.MeuBusaoAlarm.scheduleAlarm === "function");
+  }
+
+  function playBusAlertSound() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = [880, 1174.66, 1318.51];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.18;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.26, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.36);
+      });
+    } catch {
+      // ignora restrição de autoplay
+    }
+  }
+
+  function updateAlarmHeaderBadge() {
+    const count = state.alarms.length;
+    if (!el.headerAlarmCount) return;
+    if (count > 0) {
+      el.headerAlarmCount.textContent = String(count);
+      el.headerAlarmCount.classList.remove("hidden");
+    } else {
+      el.headerAlarmCount.classList.add("hidden");
+    }
+  }
+
+  function computeNextTriggerTimestamp(triggerMinutes, repeatMode) {
+    // Calcula próximo instante em UTC millis correspondente a triggerMinutes no fuso de BH (UTC-3)
+    const now = new Date();
+    const bh = getBHNow();
+    const currentRealMin = bh.realMinutes;
+    let deltaDays = 0;
+    if (triggerMinutes <= currentRealMin) {
+      deltaDays = 1;
+    }
+
+    const baseMs = now.getTime() + (triggerMinutes - currentRealMin) * 60000 - now.getSeconds() * 1000 - now.getMilliseconds();
+    let targetMs = baseMs + deltaDays * 86400000;
+
+    if (repeatMode === "weekdays") {
+      // Garante que caia entre segunda e sexta no fuso de BH
+      for (let guard = 0; guard < 4; guard++) {
+        const wd = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" }).format(new Date(targetMs));
+        if (wd !== "Sat" && wd !== "Sun") break;
+        targetMs += 86400000;
+      }
+    }
+    return Math.max(Date.now() + 5000, targetMs);
+  }
+
+  function openAlarmModal(prefillSlotIdx = null, prefillRef = null) {
+    el.alarmFeedback.classList.add("hidden");
+
+    const hasLineOpen = state.currentView === "line" && state.lineData && state.activeDirectionKey;
+    if (hasLineOpen) {
+      el.alarmCreateBlock.classList.remove("hidden");
+      const route = state.lineData.route;
+      const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+      const slots = (state.lineData.schedules[state.activeDirectionKey] || {})[state.activeDay] || [];
+      const myStop = getActiveMyStop();
+
+      el.alarmFormHeading.textContent = `Alarme — Linha ${route.short_name}`;
+      el.alarmFormSub.textContent = `${route.long_name} (${dirObj ? dirObj.direction_name : ""})`;
+
+      if (myStop) {
+        el.alarmRefField.classList.remove("hidden");
+        el.alarmRefSelect.value = prefillRef || "stop";
+      } else {
+        el.alarmRefField.classList.add("hidden");
+        el.alarmRefSelect.value = "pc";
+      }
+
+      const bh = getBHNow();
+      let defaultIdx = prefillSlotIdx;
+      if (defaultIdx === null || defaultIdx === undefined || !slots[defaultIdx]) {
+        const offset = myStop && el.alarmRefSelect.value === "stop" ? Number(myStop.time_offset_min || 0) : 0;
+        const found = slots.findIndex((s) => s.minutes + offset >= bh.minutes);
+        defaultIdx = found >= 0 ? found : 0;
+      }
+
+      el.alarmTimeSelect.innerHTML = slots
+        .map((s, idx) => {
+          const stopSuffix = myStop ? ` (no seu ponto ~${formatMinutesHHMM(s.minutes + myStop.time_offset_min)})` : "";
+          return `<option value="${idx}" ${idx === defaultIdx ? "selected" : ""}>${s.time}${stopSuffix}</option>`;
+        })
+        .join("");
+
+      if (slots.length === 0) {
+        el.alarmCreateBlock.classList.add("hidden");
+      } else {
+        updateAlarmPreview();
+      }
+    } else {
+      el.alarmCreateBlock.classList.add("hidden");
+    }
+
+    renderAlarmsList();
+    el.alarmModal.classList.remove("hidden");
+  }
+
+  function closeAlarmModal() {
+    el.alarmModal.classList.add("hidden");
+  }
+
+  function getSelectedAlarmDetails() {
+    if (!state.lineData || !state.activeDirectionKey) return null;
+    const slots = (state.lineData.schedules[state.activeDirectionKey] || {})[state.activeDay] || [];
+    const idx = Number(el.alarmTimeSelect.value || 0);
+    const slot = slots[idx];
+    if (!slot) return null;
+
+    const route = state.lineData.route;
+    const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+    const myStop = getActiveMyStop();
+    const useStop = Boolean(myStop && el.alarmRefSelect.value === "stop");
+    const offset = useStop ? Number(myStop.time_offset_min || 0) : 0;
+    const busMinutes = (slot.minutes + offset) % 1440;
+    const leadMin = Number(el.alarmLeadSelect.value || 10);
+    const triggerMinutes = ((busMinutes - leadMin) % 1440 + 1440) % 1440;
+    const repeat = el.alarmRepeatSelect.value || "once";
+
+    return {
+      routeCode: route.short_name,
+      routeName: route.long_name,
+      directionName: dirObj ? dirObj.direction_name : "",
+      departureTime: slot.time,
+      targetTime: formatMinutesHHMM(busMinutes),
+      triggerTime: formatMinutesHHMM(triggerMinutes),
+      triggerMinutes,
+      leadMin,
+      repeat,
+      useStop,
+      stopName: useStop ? myStop.stop_name : "",
+      offset,
+    };
+  }
+
+  function updateAlarmPreview() {
+    const info = getSelectedAlarmDetails();
+    if (!info || !el.alarmPreviewBox) return;
+    const whereTxt = info.useStop
+      ? `chegada prevista no seu ponto (<strong>${escapeHtml(info.stopName)}</strong>) às <strong>${info.targetTime}</strong>`
+      : `saída às <strong>${info.targetTime}</strong>`;
+    const leadTxt = info.leadMin === 0 ? "na hora exata" : `${info.leadMin} min antes`;
+    el.alarmPreviewBox.innerHTML = `
+      🔔 O sinal e a notificação tocarão às <strong>${info.triggerTime}</strong> (${leadTxt} da ${whereTxt}).
+    `;
+  }
+
+  async function requestWebNotificationPermission() {
+    if (hasNativeAndroidAlarm()) return true;
+    if (!("Notification" in window)) return false;
+    if (Notification.permission === "granted") return true;
+    if (Notification.permission !== "denied") {
+      try {
+        const res = await Notification.requestPermission();
+        return res === "granted";
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async function saveNewAlarm() {
+    const info = getSelectedAlarmDetails();
+    if (!info) return;
+
+    await requestWebNotificationPermission();
+
+    // Favorita automaticamente a linha se ainda não estiver nos favoritos
+    if (!state.favorites.includes(info.routeCode)) {
+      state.favorites.unshift(info.routeCode);
+      saveJSON(STORAGE_FAVS, state.favorites);
+      updateFavoriteButton();
+    }
+
+    const id = Math.floor(Date.now() % 2000000000);
+    const title = `🚌 Meu Busão — Linha ${info.routeCode} (${info.targetTime})`;
+    const body = info.useStop
+      ? `Hora de sair! Ônibus ${info.routeCode} chega em ${info.stopName} às ${info.targetTime} (saída ${info.departureTime}).`
+      : `Hora de sair! Ônibus ${info.routeCode} (${info.directionName}) sai às ${info.targetTime}.`;
+
+    const triggerAtMs = computeNextTriggerTimestamp(info.triggerMinutes, info.repeat);
+    const alarmObj = {
+      id,
+      ...info,
+      title,
+      body,
+      triggerAtMs,
+    };
+
+    state.alarms.unshift(alarmObj);
+    saveJSON(STORAGE_ALARMS, state.alarms);
+    updateAlarmHeaderBadge();
+    renderAlarmsList();
+
+    if (hasNativeAndroidAlarm()) {
+      try {
+        window.MeuBusaoAlarm.scheduleAlarm(
+          id,
+          info.routeCode,
+          info.routeName,
+          info.directionName,
+          info.targetTime,
+          triggerAtMs,
+          title,
+          body,
+          info.repeat
+        );
+      } catch {
+        // fallback silencioso
+      }
+    }
+
+    el.alarmFeedback.textContent = hasNativeAndroidAlarm()
+      ? `Alarme salvo! O celular tocará e exibirá notificação às ${info.triggerTime} (mesmo com a tela bloqueada).`
+      : `Alarme salvo para às ${info.triggerTime}! Mantenha o app/aba aberto para tocar no navegador (no App Android toca mesmo fechado).`;
+    el.alarmFeedback.classList.remove("hidden");
+  }
+
+  function deleteAlarm(alarmId) {
+    state.alarms = state.alarms.filter((a) => a.id !== alarmId);
+    saveJSON(STORAGE_ALARMS, state.alarms);
+    if (hasNativeAndroidAlarm() && typeof window.MeuBusaoAlarm.cancelAlarm === "function") {
+      try {
+        window.MeuBusaoAlarm.cancelAlarm(alarmId);
+      } catch {
+        // ignore
+      }
+    }
+    updateAlarmHeaderBadge();
+    renderAlarmsList();
+  }
+
+  async function testAlarmNow() {
+    const info = getSelectedAlarmDetails();
+    const title = info ? `🚌 Teste — Linha ${info.routeCode} (${info.targetTime})` : "🚌 Teste de Alarme — Meu Busão";
+    const body = info
+      ? `Sinal funcionando! Seu aviso tocará às ${info.triggerTime} para pegar o ônibus ${info.routeCode}.`
+      : "Sinal sonoro e notificação do Meu Busão funcionando corretamente!";
+
+    playBusAlertSound();
+    showInAppAlarmBanner(title, body);
+
+    if (hasNativeAndroidAlarm() && typeof window.MeuBusaoAlarm.testNotification === "function") {
+      try {
+        window.MeuBusaoAlarm.testNotification(title, body);
+      } catch {
+        // ignore
+      }
+    } else if (await requestWebNotificationPermission()) {
+      try {
+        new Notification(title, { body, icon: "./icon.svg" });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function showInAppAlarmBanner(title, body) {
+    if (!el.alarmRingBanner) return;
+    el.alarmRingTitle.textContent = title;
+    el.alarmRingBody.textContent = body;
+    el.alarmRingBanner.classList.remove("hidden");
+  }
+
+  function checkWebAlarmsTick() {
+    if (state.alarms.length === 0 || hasNativeAndroidAlarm()) return;
+    const bh = getBHNow();
+    const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+    state.alarms.forEach((alarm) => {
+      if (alarm.repeat === "weekdays" && bh.todayType !== "util") return;
+      if (alarm.triggerMinutes !== bh.minutes) return;
+      const fireKey = `${alarm.id}_${todayKey}_${bh.minutes}`;
+      if (state.firedAlarmsToday[fireKey]) return;
+      state.firedAlarmsToday[fireKey] = true;
+
+      playBusAlertSound();
+      showInAppAlarmBanner(alarm.title, alarm.body);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(alarm.title, { body: alarm.body, icon: "./icon.svg" });
+        } catch {
+          // ignore
+        }
+      }
+      if (alarm.repeat === "once") {
+        deleteAlarm(alarm.id);
+      }
+    });
+  }
+
+  function renderAlarmsList() {
+    if (!el.alarmsListContainer) return;
+    if (state.alarms.length === 0) {
+      el.alarmsListContainer.innerHTML = `<div class="empty-state" style="padding:16px;">Nenhum alarme ativo. Abra a linha do seu ônibus favorito e toque em <strong>🔔 Alarme</strong>.</div>`;
+      return;
+    }
+
+    const repLabel = { once: "Uma vez", weekdays: "Dias úteis", daily: "Todos os dias" };
+    el.alarmsListContainer.innerHTML = state.alarms
+      .map(
+        (a) => `
+        <div class="alarm-item-card">
+          <div class="alarm-item-info">
+            <span class="alarm-item-title">🔔 ${escapeHtml(a.triggerTime)} • Linha ${escapeHtml(a.routeCode)} (${escapeHtml(a.targetTime)})</span>
+            <span class="alarm-item-sub">${a.useStop ? `📍 ${escapeHtml(a.stopName)} • ` : ""}${repLabel[a.repeat] || "Uma vez"} • ${a.leadMin > 0 ? `${a.leadMin} min antes` : "Na hora"}</span>
+          </div>
+          <button type="button" class="alarm-del-btn" data-del-alarm="${a.id}">Remover</button>
+        </div>
+      `
+      )
+      .join("");
+
+    el.alarmsListContainer.querySelectorAll("[data-del-alarm]").forEach((btn) => {
+      btn.addEventListener("click", () => deleteAlarm(Number(btn.dataset.delAlarm)));
+    });
+  }
+
+  /* ------------------------------------------------------------------------
      Web AdSense Banner (somente navegador web — no Android usa AdMob nativo)
      ------------------------------------------------------------------------ */
 
@@ -1525,8 +2130,6 @@
       /MeuBusaoAndroid/i.test(navigator.userAgent || "");
 
     if (isAndroidApp) {
-      // Dentro do app Android, o banner nativo AdMob já fica fixo no rodapé;
-      // ocultamos o link de download do APK e nunca carregamos AdSense na WebView.
       const apkLink = $("footer-apk-link");
       if (apkLink) {
         if (apkLink.previousElementSibling) apkLink.previousElementSibling.style.display = "none";
@@ -1576,10 +2179,12 @@
   async function init() {
     bindEvents();
     initWebAdSenseBanner();
+    updateAlarmHeaderBadge();
     startLiveTimers();
+    setInterval(checkWebAlarmsTick, 10000);
     await Promise.all([fetchStatus(), fetchAllLines()]);
 
-    // Se abriu com ?linha=5102 na URL, abre direto!
+    // Se abriu com ?linha=5102 na URL (ou via clique na notificação push do Android!), abre direto!
     const params = new URLSearchParams(window.location.search);
     const initialLine = params.get("linha");
     if (initialLine) {

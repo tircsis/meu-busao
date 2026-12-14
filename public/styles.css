@@ -1788,6 +1788,412 @@ body.has-web-ad .app-shell {
   overflow: hidden;
 }
 
+/* ==========================================================================
+   v1.2: Arte da Frota BH (MOVE / Alimentadora / Suplementar), Meu Ponto & Alarmes
+   ========================================================================== */
+
+.icon-btn-badge-wrap {
+  position: relative;
+}
+
+.alarm-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-amber);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--brand-navy-deep);
+}
+
+.line-pill.move-bus,
+.line-code-badge.move-bus {
+  background: linear-gradient(135deg, #98AE00 0%, #B7CA00 100%);
+  color: #0B253A;
+}
+
+.alarm-ring-banner {
+  background: linear-gradient(135deg, #D97706 0%, #EA580C 100%);
+  color: #FFFFFF;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.3);
+}
+
+.alarm-ring-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.84rem;
+}
+
+.alarm-ring-banner button {
+  border: none;
+  background: #FFFFFF;
+  color: #B45309;
+  font-weight: 800;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.alarm-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #FBD3B3;
+  background: var(--brand-amber-soft);
+  color: #B45309;
+  font-size: 0.77rem;
+  font-weight: 700;
+  padding: 7px 11px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.alarm-trigger-btn:hover {
+  background: #FDE5CE;
+}
+
+.alarm-trigger-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Arte pequena do ônibus real de BH abaixo da linha selecionada */
+.bus-fleet-strip {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bus-fleet-strip.fleet-move {
+  background: linear-gradient(90deg, #F8FBE6 0%, #FFFFFF 65%);
+  border-color: #DCE88A;
+}
+
+.bus-fleet-strip.fleet-conv {
+  background: linear-gradient(90deg, #EEF4F9 0%, #FFFFFF 65%);
+  border-color: #CBD9E8;
+}
+
+.bus-fleet-strip.fleet-sup {
+  background: linear-gradient(90deg, #FFF7E8 0%, #FFFFFF 65%);
+  border-color: #F6D89B;
+}
+
+.bus-art-svg {
+  width: 118px;
+  height: 46px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.bus-fleet-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.bus-fleet-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+  line-height: 1.2;
+}
+
+.bus-fleet-desc {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* Card "Meu Ponto" com previsão de chegada */
+.my-stop-eta-card {
+  background: var(--surface);
+  border: 1.5px solid #B8D5EC;
+  border-radius: var(--radius-md);
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.my-stop-eta-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.my-stop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--brand-blue);
+  background: #EFF6FC;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.my-stop-name {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.my-stop-eta-main {
+  margin-top: 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.my-stop-eta-time {
+  font-family: var(--font-mono);
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--live-green-dark);
+}
+
+.my-stop-eta-countdown {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--live-green);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}
+
+.my-stop-eta-detail {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.my-stop-actions {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--surface-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.my-stop-action-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--brand-navy);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.my-stop-action-btn.primary {
+  background: var(--brand-amber-soft);
+  border-color: #FBD3B3;
+  color: #B45309;
+}
+
+.my-stop-action-btn.danger {
+  color: #B91C1C;
+  border-color: #FECACA;
+  background: #FEF2F2;
+}
+
+.my-stop-prompt-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed #93C5FD;
+  background: #F4F9FF;
+  color: var(--brand-navy);
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.itin-helper-tip {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.timeline-row-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.timeline-row-wrap .timeline-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.mark-stop-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--brand-navy);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 6px 9px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.mark-stop-btn:hover {
+  border-color: var(--brand-blue);
+  background: #EFF6FC;
+}
+
+.mark-stop-btn.is-my-stop {
+  background: var(--live-green);
+  border-color: var(--live-green-dark);
+  color: #FFFFFF;
+}
+
+.timeline-item.is-my-stop-item .timeline-dot {
+  background: var(--brand-amber);
+  border-color: var(--brand-amber);
+  box-shadow: 0 0 0 4px rgba(232, 119, 34, 0.22);
+}
+
+/* Modal de Alarmes */
+.alarm-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.alarm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.select-input {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-subtle);
+}
+
+.alarm-preview-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--live-green-soft);
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.alarms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alarm-item-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.alarm-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.alarm-item-title {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+}
+
+.alarm-item-sub {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.alarm-del-btn {
+  border: 1px solid #FECACA;
+  background: #FEF2F2;
+  color: #B91C1C;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.slot-alarm-mini {
+  border: none;
+  background: var(--brand-amber);
+  color: #FFFFFF;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 @media (max-width: 390px) {
   .main-tab {
     font-size: 0.76rem;
@@ -1796,5 +2202,9 @@ body.has-web-ad .app-shell {
   }
   .next-bus-time {
     font-size: 2.2rem;
+  }
+  .bus-art-svg {
+    width: 102px;
+    height: 40px;
   }
 }

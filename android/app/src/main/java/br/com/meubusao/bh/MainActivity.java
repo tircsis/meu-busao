@@ -1,7 +1,9 @@
 package br.com.meubusao.bh;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Build;
@@ -10,6 +12,7 @@ import android.os.Message;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.Window;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -20,6 +23,8 @@ import android.widget.FrameLayout;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.google.android.gms.ads.AdRequest;
 import com.google.android.gms.ads.AdSize;
@@ -30,6 +35,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
@@ -39,6 +45,7 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + APP_HOST + "/index.html";
+    private static final int REQ_POST_NOTIFICATIONS = 2026;
 
     private WebView webView;
     private FrameLayout adContainerView;
@@ -48,6 +55,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        BusAlarmReceiver.ensureNotificationChannel(this);
 
         Window window = getWindow();
         window.setStatusBarColor(0xFF0B3D60);
@@ -67,7 +76,6 @@ public class MainActivity extends AppCompatActivity {
 
         configureWebView();
 
-        // Navegação moderna do botão Voltar (compatível com Android 13/14/15 predictive back)
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -83,13 +91,49 @@ public class MainActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
-            webView.loadUrl(START_URL);
+            webView.loadUrl(buildStartUrl(getIntent()));
         }
 
         // Inicializa o Google Mobile Ads SDK (AdMob) em segundo plano e carrega o Banner no rodapé
         new Thread(() -> MobileAds.initialize(this, initializationStatus ->
             runOnUiThread(this::loadAdaptiveFooterBanner)
         )).start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String lineCode = intent != null ? intent.getStringExtra(BusAlarmReceiver.EXTRA_LINE_CODE) : null;
+        if (lineCode != null && !lineCode.isEmpty() && webView != null) {
+            webView.loadUrl(buildStartUrl(intent));
+        }
+    }
+
+    private String buildStartUrl(Intent intent) {
+        if (intent != null) {
+            String lineCode = intent.getStringExtra(BusAlarmReceiver.EXTRA_LINE_CODE);
+            if (lineCode != null && !lineCode.trim().isEmpty()) {
+                try {
+                    return START_URL + "?linha=" + URLEncoder.encode(lineCode.trim(), "UTF-8");
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return START_URL;
+    }
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_POST_NOTIFICATIONS
+                );
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -107,7 +151,10 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.2");
+
+        // Ponte nativa para agendar alarmes + push notifications com sinal sonoro
+        webView.addJavascriptInterface(new BusAlarmBridge(), "MeuBusaoAlarm");
 
         webView.setWebViewClient(new LocalAssetsWebViewClient(getAssets()));
         webView.setWebChromeClient(new WebChromeClient() {
@@ -134,6 +181,47 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             }
         });
+    }
+
+    private class BusAlarmBridge {
+        @JavascriptInterface
+        public void scheduleAlarm(
+            int id,
+            String lineCode,
+            String lineName,
+            String dirName,
+            String targetTime,
+            long triggerAtMs,
+            String title,
+            String body,
+            String repeatMode
+        ) {
+            runOnUiThread(() -> {
+                ensureNotificationPermission();
+                BusAlarmReceiver.scheduleAlarm(
+                    getApplicationContext(),
+                    id,
+                    lineCode,
+                    triggerAtMs,
+                    title,
+                    body,
+                    repeatMode
+                );
+            });
+        }
+
+        @JavascriptInterface
+        public void cancelAlarm(int id) {
+            runOnUiThread(() -> BusAlarmReceiver.cancelAlarm(getApplicationContext(), id));
+        }
+
+        @JavascriptInterface
+        public void testNotification(String title, String body) {
+            runOnUiThread(() -> {
+                ensureNotificationPermission();
+                BusAlarmReceiver.showAlarmNotification(getApplicationContext(), 999999, null, title, body);
+            });
+        }
     }
 
     private void loadAdaptiveFooterBanner() {

@@ -74,6 +74,7 @@ def export_static():
             "long_name": r["long_name"],
             "is_suplementar": r["is_suplementar"],
             "fare": r["fare"],
+            "color": (r["color"] or "012841").upper(),
         }
         for r in routes
     ]
@@ -197,6 +198,7 @@ def export_static():
             "agency_name": r["agency_name"],
             "is_suplementar": r["is_suplementar"],
             "fare": r["fare"],
+            "color": (r["color"] or "012841").upper(),
             "sumob_url": f"https://portalsumob.pbh.gov.br/quadrodehorario?linha={urllib.parse.quote(short_name)}",
         }
 

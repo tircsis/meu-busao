@@ -41,6 +41,13 @@
             <span class="clock-dot" id="clock-dot"></span>
             <span class="clock-time" id="clock-time">--:--</span>
           </div>
+          <button id="btn-alarms-header" class="icon-btn icon-btn-badge-wrap" type="button" aria-label="Meus alarmes de ônibus" title="Meus alarmes de ônibus">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="header-alarm-count" class="alarm-badge hidden">0</span>
+          </button>
           <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações e sincronização SUMOB">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
@@ -88,12 +95,21 @@
       <button id="btn-reset-now" type="button">Voltar para Agora</button>
     </div>
 
+    <!-- Alerta visual quando um alarme dispara na tela -->
+    <div id="alarm-ring-banner" class="alarm-ring-banner hidden" role="alert">
+      <div class="alarm-ring-text">
+        <strong id="alarm-ring-title">Hora de sair!</strong>
+        <span id="alarm-ring-body"></span>
+      </div>
+      <button id="btn-dismiss-ring" type="button">OK</button>
+    </div>
+
     <main class="main-content">
       <!-- VISÃO 1: TELA INICIAL / SELETOR POR LISTA -->
       <section id="view-browser" class="view-section">
         <div class="hero-compact">
           <h1>Qual ônibus você vai pegar?</h1>
-          <p>Horários oficiais da SUMOB/BHTrans com destaque para o próximo ônibus agora, itinerário e trajeto no Google Maps.</p>
+          <p>Horários oficiais da SUMOB/BHTrans com destaque para o próximo ônibus agora, seu ponto no itinerário, alarmes e trajeto no Google Maps.</p>
         </div>
 
         <!-- Favoritas & Recentes -->
@@ -107,7 +123,8 @@
         <!-- Filtros da lista de linhas -->
         <div class="filter-bar" role="tablist" aria-label="Filtrar linhas por categoria">
           <button class="filter-pill active" data-cat="all" type="button">Todas <span class="pill-count" id="count-all">0</span></button>
-          <button class="filter-pill" data-cat="convencional" type="button">Convencional</button>
+          <button class="filter-pill" data-cat="move" type="button">MOVE</button>
+          <button class="filter-pill" data-cat="convencional" type="button">Aliment./Conv.</button>
           <button class="filter-pill" data-cat="suplementar" type="button">Suplementar</button>
           <button class="filter-pill" data-cat="favorites" type="button">Favoritas ★</button>
         </div>
@@ -130,13 +147,20 @@
               <span>Linhas</span>
             </button>
             <div class="line-header-right">
+              <button id="btn-alarm-line" class="alarm-trigger-btn" type="button" aria-label="Criar alarme para esta linha" title="Criar alarme com notificação">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                <span>Alarme</span>
+              </button>
               <button id="btn-favorite" class="fav-btn" type="button" aria-label="Favoritar linha" title="Salvar nos favoritos">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                 </svg>
               </button>
               <a id="btn-sumob-official" class="official-link-btn" href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer" title="Conferir no portal oficial SUMOB/BHTrans">
-                <span>Site SUMOB</span>
+                <span>SUMOB</span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               </a>
             </div>
@@ -149,6 +173,9 @@
               <div class="line-meta-pills" id="detail-line-meta"></div>
             </div>
           </div>
+
+          <!-- Arte pequena do ônibus real da linha (MOVE verde-amarelo / Alimentadora cinza e azul escuro / Suplementar) -->
+          <div id="bus-fleet-strip" class="bus-fleet-strip hidden" aria-label="Modelo do ônibus da linha"></div>
 
           <!-- Seletor de Sentido / Ponto de Controle (PC) -->
           <div class="direction-picker-wrap">
@@ -205,6 +232,13 @@
             <div class="next-bus-neighbors" id="next-bus-neighbors"></div>
           </div>
 
+          <!-- CARD "MEU PONTO" — TEMPO MÉDIO ATÉ O PRÓXIMO ÔNIBUS CHEGAR NO PONTO DEMARCADO -->
+          <div id="my-stop-eta-card" class="my-stop-eta-card hidden"></div>
+          <button id="btn-prompt-my-stop" class="my-stop-prompt-btn hidden" type="button">
+            <span>📍 Marque seu ponto no <strong>Itinerário</strong> para ver o tempo médio até o ônibus chegar até você</span>
+            <span aria-hidden="true">→</span>
+          </button>
+
           <!-- Resumo do horário clicado (aparece ao tocar numa célula) -->
           <div id="selected-slot-banner" class="selected-slot-banner hidden"></div>
 
@@ -234,6 +268,8 @@
               Ver trajeto no mapa →
             </button>
           </div>
+
+          <p class="itin-helper-tip">Toque em <strong>📍 Meu Ponto</strong> na sua rua ou parada para ver o tempo médio até o próximo ônibus chegar lá.</p>
 
           <div class="itin-search-wrap">
             <input id="itin-filter-input" type="search" placeholder="Filtrar rua ou ponto neste itinerário..." aria-label="Filtrar itinerário" />
@@ -299,7 +335,7 @@
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
         <span aria-hidden="true"> • </span>
-        <a id="footer-apk-link" href="./download/MeuBusao-v1.1.0-release.apk" download="MeuBusao-v1.1.0-release.apk">Baixar App Android (.apk)</a>
+        <a id="footer-apk-link" href="./download/MeuBusao-v1.2.0-release.apk" download="MeuBusao-v1.2.0-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
   </div>
@@ -307,6 +343,74 @@
   <!-- Banner Google AdSense fixo no rodapé (exibido apenas na versão Web; no App Android usa AdMob SDK nativo) -->
   <div id="web-ad-footer" class="web-ad-footer hidden" aria-label="Publicidade">
     <div id="web-ad-slot-container" class="web-ad-slot-container"></div>
+  </div>
+
+  <!-- MODAL DE ALARMES E NOTIFICAÇÕES PUSH -->
+  <div id="alarm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="alarm-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="alarm-modal-title">🔔 Alarmes do Ônibus</h2>
+        <button id="btn-close-alarm-modal" class="icon-btn-dark" type="button" aria-label="Fechar alarmes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div id="alarm-create-block" class="settings-block">
+          <h3 id="alarm-form-heading">Novo alarme para sair de casa</h3>
+          <p class="settings-desc" id="alarm-form-sub">O aplicativo tocará um sinal sonoro e exibirá uma notificação push avisando a hora do seu ônibus.</p>
+
+          <div class="alarm-form-grid">
+            <label class="alarm-field">
+              <span>Horário do ônibus</span>
+              <select id="alarm-time-select" class="select-input"></select>
+            </label>
+
+            <label class="alarm-field hidden" id="alarm-ref-field">
+              <span>Referência do horário</span>
+              <select id="alarm-ref-select" class="select-input">
+                <option value="stop">Chegada no meu ponto</option>
+                <option value="pc">Saída do ponto inicial</option>
+              </select>
+            </label>
+
+            <label class="alarm-field">
+              <span>Avisar quanto tempo antes?</span>
+              <select id="alarm-lead-select" class="select-input">
+                <option value="0">Na hora exata</option>
+                <option value="5">5 minutos antes</option>
+                <option value="10" selected>10 minutos antes</option>
+                <option value="15">15 minutos antes</option>
+                <option value="20">20 minutos antes</option>
+                <option value="30">30 minutos antes</option>
+              </select>
+            </label>
+
+            <label class="alarm-field">
+              <span>Repetição</span>
+              <select id="alarm-repeat-select" class="select-input">
+                <option value="once">Apenas uma vez</option>
+                <option value="weekdays">Dias úteis (Seg a Sex)</option>
+                <option value="daily">Todos os dias</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="alarm-preview-box" id="alarm-preview-box"></div>
+
+          <div class="settings-row" style="margin-top:10px;">
+            <button id="btn-save-alarm" class="btn-primary-sm" type="button">Salvar alarme 🔔</button>
+            <button id="btn-test-alarm-sound" class="btn-secondary" type="button">Testar sinal</button>
+          </div>
+          <p class="sync-feedback hidden" id="alarm-feedback"></p>
+        </div>
+
+        <div class="settings-block">
+          <h3>Meus alarmes ativos</h3>
+          <div id="alarms-list-container" class="alarms-list"></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL DE CONFIGURAÇÕES, SIMULAÇÃO DE HORÁRIO E SINCRONIZAÇÃO -->
@@ -354,6 +458,7 @@
 
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./ads-config.js"></script>
+  <script src="./bus-art.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

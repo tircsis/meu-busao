@@ -1,0 +1,161 @@
+/* ==========================================================================
+   Meu Busão — Ilustrações Vetoriais da Frota Real de Belo Horizonte
+   - MOVE (#BED000): Verde-amarelo MOVE + prata metálico (Foto 1)
+   - Alimentadora / Convencional (#012841): Cinza e azul escuro PBH (Foto 2)
+   - Suplementar (#EFB12D): Amarelo-ouro Suplementar BH
+   ========================================================================== */
+
+(function () {
+  "use strict";
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function detectFleetType(route) {
+    if (!route) return "conv";
+    const color = String(route.color || "").replace("#", "").toUpperCase();
+    if (route.is_suplementar || color === "EFB12D") return "sup";
+    if (color === "BED000") return "move";
+    return "conv";
+  }
+
+  function getFleetMeta(route) {
+    const type = detectFleetType(route);
+    if (type === "move") {
+      return {
+        type: "move",
+        cssClass: "fleet-move",
+        title: "Ônibus MOVE (Amarelo / Verde-limão)",
+        desc: "Sistema BRT / Corredor MOVE de Belo Horizonte",
+      };
+    }
+    if (type === "sup") {
+      return {
+        type: "sup",
+        cssClass: "fleet-sup",
+        title: "Ônibus Suplementar BH",
+        desc: "Micro-ônibus amarelo do Transporte Suplementar",
+      };
+    }
+    return {
+      type: "conv",
+      cssClass: "fleet-conv",
+      title: "Ônibus Alimentador / Convencional",
+      desc: "Padrão cinza e azul escuro da Prefeitura de BH",
+    };
+  }
+
+  function renderBusSvg(route) {
+    const type = detectFleetType(route);
+    const code = esc((route && route.short_name ? route.short_name : "BH").slice(0, 6));
+
+    if (type === "move") {
+      // Ônibus MOVE: teto prata, frente e faixa lateral amarelo-limão (#BED000), janelas panorâmicas e logo MOVE
+      return `
+        <svg class="bus-art-svg" viewBox="0 0 180 70" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ônibus MOVE amarelo-limão linha ${code}">
+          <ellipse cx="90" cy="64" rx="76" ry="3.5" fill="#0B3D60" fill-opacity="0.12"/>
+          <!-- Carroceria principal prata/cinza -->
+          <rect x="10" y="9" width="154" height="46" rx="8" fill="#D4DCE3" stroke="#7B8C9D" stroke-width="1.4"/>
+          <!-- Teto aerodinâmico prata MOVE -->
+          <path d="M22 9H156C160 9 164 12 164 16H14C14 12 17.5 9 22 9Z" fill="#EDF2F7"/>
+          <!-- Faixa superior janelas escurecidas -->
+          <path d="M16 17H158C161 17 163 19 163 22V35H16V17Z" fill="#1E293B"/>
+          <!-- Divisórias das janelas -->
+          <rect x="44" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="74" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="104" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="132" y="18" width="2.5" height="17" fill="#475569"/>
+          <!-- Letreiro digital LED com número da linha -->
+          <rect x="137" y="18.5" width="24" height="7" rx="1.5" fill="#090D14"/>
+          <text x="149" y="24" text-anchor="middle" fill="#FDE047" font-family="monospace" font-size="6.4" font-weight="700">${code}</text>
+          <!-- Faixa lateral e para-choque amarelo-limão MOVE (#BED000) -->
+          <path d="M10 35H164V48C164 51.8 160.8 55 157 55H17C13.2 55 10 51.8 10 48V35Z" fill="#BED000"/>
+          <!-- Saia inferior prata MOVE -->
+          <path d="M12 46H126L134 55H17C13.8 55 12 52.8 12 49.5V46Z" fill="#B8C4CE"/>
+          <!-- Texto MOVE lateral -->
+          <circle cx="31" cy="40.5" r="3" fill="#1E5128"/>
+          <text x="37" y="42.5" fill="#1B4332" font-family="sans-serif" font-size="6.5" font-weight="800" letter-spacing="0.4">MOVE</text>
+          <!-- Farol dianteiro -->
+          <path d="M153 41H163V45.5H155C153.8 45.5 153 44.6 153 43.4V41Z" fill="#FFFFFF" stroke="#475569" stroke-width="0.8"/>
+          <!-- Rodas -->
+          <circle cx="46" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="46" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="46" cy="55" r="1.6" fill="#475569"/>
+          <circle cx="136" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="136" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="136" cy="55" r="1.6" fill="#475569"/>
+        </svg>
+      `;
+    }
+
+    if (type === "sup") {
+      // Micro-ônibus Suplementar BH: amarelo-ouro (#EFB12D) + cinza
+      return `
+        <svg class="bus-art-svg" viewBox="0 0 180 70" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Micro-ônibus Suplementar linha ${code}">
+          <ellipse cx="90" cy="64" rx="68" ry="3.5" fill="#0B3D60" fill-opacity="0.12"/>
+          <rect x="20" y="11" width="136" height="44" rx="9" fill="#EFB12D" stroke="#B7791F" stroke-width="1.4"/>
+          <path d="M26 19H150C153 19 155 21 155 24V35H26V19Z" fill="#1E293B"/>
+          <rect x="58" y="20" width="2" height="15" fill="#334155"/>
+          <rect x="92" y="20" width="2" height="15" fill="#334155"/>
+          <rect x="124" y="20" width="2.5" height="15" fill="#475569"/>
+          <rect x="129" y="20.5" width="24" height="7" rx="1.5" fill="#090D14"/>
+          <text x="141" y="26" text-anchor="middle" fill="#FDE047" font-family="monospace" font-size="6.4" font-weight="700">${code}</text>
+          <!-- Faixa cinza inferior -->
+          <path d="M20 45H156V48C156 51.8 152.8 55 149 55H27C23.2 55 20 51.8 20 48V45Z" fill="#CBD5E1"/>
+          <text x="32" y="42.5" fill="#4A2F05" font-family="sans-serif" font-size="5.8" font-weight="800" letter-spacing="0.3">SUPLEMENTAR BH</text>
+          <rect x="146" y="40" width="9" height="4" rx="1.5" fill="#FFFFFF"/>
+          <circle cx="52" cy="55" r="8" fill="#1E293B"/>
+          <circle cx="52" cy="55" r="4" fill="#CBD5E1"/>
+          <circle cx="128" cy="55" r="8" fill="#1E293B"/>
+          <circle cx="128" cy="55" r="4" fill="#CBD5E1"/>
+        </svg>
+      `;
+    }
+
+    // Alimentadora / Convencional PBH: Cinza claro + Azul escuro PBH com faixa angular (conforme Foto 2 - 3151)
+    return `
+      <svg class="bus-art-svg" viewBox="0 0 180 70" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ônibus Alimentador cinza e azul escuro linha ${code}">
+        <ellipse cx="90" cy="64" rx="76" ry="3.5" fill="#0B3D60" fill-opacity="0.12"/>
+        <!-- Carroceria base cinza claro -->
+        <rect x="10" y="9" width="154" height="46" rx="8" fill="#D5DCE2" stroke="#64748B" stroke-width="1.4"/>
+        <!-- Teto azul escuro PBH -->
+        <path d="M18 9H156C160.4 9 164 12.6 164 17H10C10 12.6 13.6 9 18 9Z" fill="#0B3D60"/>
+        <!-- Janelas escuras -->
+        <path d="M15 17H159C161.5 17 163 18.8 163 21.5V35H15V17Z" fill="#1B2838"/>
+        <rect x="44" y="18" width="2" height="17" fill="#334155"/>
+        <rect x="74" y="18" width="2" height="17" fill="#334155"/>
+        <rect x="104" y="18" width="2" height="17" fill="#334155"/>
+        <rect x="132" y="18" width="2.5" height="17" fill="#475569"/>
+        <!-- Letreiro LED com número da linha -->
+        <rect x="136.5" y="18.5" width="24.5" height="7" rx="1.5" fill="#090D14"/>
+        <text x="148.8" y="24" text-anchor="middle" fill="#F8FAFC" font-family="monospace" font-size="6.4" font-weight="700">${code}</text>
+        <!-- Faixa diagonal azul escuro PBH (idêntica à foto do 3151) -->
+        <path d="M10 35H116L104 49H10V35Z" fill="#0F3C66"/>
+        <path d="M124 35H164V44H132L124 35Z" fill="#0F3C66"/>
+        <!-- Detalhe escudo PBH + texto -->
+        <rect x="30" y="38.5" width="5.5" height="6.5" rx="1.2" fill="#FACC15" stroke="#FFFFFF" stroke-width="0.6"/>
+        <text x="39" y="43.5" fill="#FFFFFF" font-family="sans-serif" font-size="5.5" font-weight="800" letter-spacing="0.25">PREFEITURA DE BH</text>
+        <!-- Grade cinza frontal + farol -->
+        <rect x="152" y="45.5" width="10" height="3.5" rx="1" fill="#FFFFFF" stroke="#475569" stroke-width="0.7"/>
+        <!-- Rodas -->
+        <circle cx="46" cy="55" r="8.5" fill="#1E293B"/>
+        <circle cx="46" cy="55" r="4.2" fill="#CBD5E1"/>
+        <circle cx="46" cy="55" r="1.6" fill="#475569"/>
+        <circle cx="136" cy="55" r="8.5" fill="#1E293B"/>
+        <circle cx="136" cy="55" r="4.2" fill="#CBD5E1"/>
+        <circle cx="136" cy="55" r="1.6" fill="#475569"/>
+      </svg>
+    `;
+  }
+
+  window.MEUBUSAO_BUS_ART = {
+    detectFleetType,
+    getFleetMeta,
+    renderBusSvg,
+  };
+})();
