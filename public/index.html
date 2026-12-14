@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B3D60" />
+  <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, itinerário completo e trajeto no Google Maps das linhas da SUMOB/BHTrans em Belo Horizonte." />
+  <title>Meu Busão — Horários e Itinerários BH (SUMOB/BHTrans)</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Cabeçalho fixo compacto para celular -->
+    <header class="app-header">
+      <div class="header-inner">
+        <button id="btn-home" class="brand-btn" type="button" aria-label="Voltar para a lista de linhas">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none">
+              <rect x="4" y="4" width="20" height="17" rx="4" fill="currentColor"/>
+              <rect x="6.5" y="7" width="15" height="6.5" rx="1.5" fill="#0B3D60"/>
+              <circle cx="9" cy="17.5" r="1.6" fill="#E87722"/>
+              <circle cx="19" cy="17.5" r="1.6" fill="#E87722"/>
+              <rect x="6.5" y="21" width="3.5" height="3" rx="1" fill="currentColor"/>
+              <rect x="18" y="21" width="3.5" height="3" rx="1" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-title">Meu Busão</span>
+            <span class="brand-sub">BH • SUMOB / BHTrans</span>
+          </span>
+        </button>
+
+        <div class="header-actions">
+          <div class="live-clock" id="live-clock-box" title="Horário oficial de Belo Horizonte (GMT-3)">
+            <span class="clock-dot" id="clock-dot"></span>
+            <span class="clock-time" id="clock-time">--:--</span>
+          </div>
+          <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações e sincronização SUMOB">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de busca sempre acessível (digitar ou abrir lista) -->
+      <div class="search-bar-wrap">
+        <div class="search-input-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            id="line-search-input"
+            type="search"
+            inputmode="search"
+            autocomplete="off"
+            placeholder="Digite a linha ou bairro (ex: 5102, Savassi, Barreiro)..."
+            aria-label="Buscar linha de ônibus por número ou nome"
+          />
+          <button id="btn-clear-search" class="clear-btn hidden" type="button" aria-label="Limpar busca">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+          <button id="btn-open-list" class="list-toggle-btn" type="button" title="Selecionar linha pela lista">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+              <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+            </svg>
+            <span>Lista</span>
+          </button>
+        </div>
+
+        <!-- Sugestões instantâneas ao digitar com uma linha aberta -->
+        <div id="search-dropdown" class="search-dropdown hidden" role="listbox" aria-label="Sugestões de linhas"></div>
+      </div>
+    </header>
+
+    <!-- Banner de horário simulado (quando o usuário testa outro horário) -->
+    <div id="sim-time-banner" class="sim-banner hidden">
+      <span>Simulando horário: <strong id="sim-time-label"></strong></span>
+      <button id="btn-reset-now" type="button">Voltar para Agora</button>
+    </div>
+
+    <main class="main-content">
+      <!-- VISÃO 1: TELA INICIAL / SELETOR POR LISTA -->
+      <section id="view-browser" class="view-section">
+        <div class="hero-compact">
+          <h1>Qual ônibus você vai pegar?</h1>
+          <p>Horários oficiais da SUMOB/BHTrans com destaque para o próximo ônibus agora, itinerário e trajeto no Google Maps.</p>
+        </div>
+
+        <!-- Favoritas & Recentes -->
+        <div id="quick-access-section" class="quick-section hidden">
+          <div class="section-row">
+            <h2 class="section-label" id="quick-access-title">Acesso rápido</h2>
+          </div>
+          <div id="quick-access-chips" class="quick-chips"></div>
+        </div>
+
+        <!-- Filtros da lista de linhas -->
+        <div class="filter-bar" role="tablist" aria-label="Filtrar linhas por categoria">
+          <button class="filter-pill active" data-cat="all" type="button">Todas <span class="pill-count" id="count-all">0</span></button>
+          <button class="filter-pill" data-cat="convencional" type="button">Convencional</button>
+          <button class="filter-pill" data-cat="suplementar" type="button">Suplementar</button>
+          <button class="filter-pill" data-cat="favorites" type="button">Favoritas ★</button>
+        </div>
+
+        <div class="list-status-bar">
+          <span id="lines-result-label">Carregando linhas de Belo Horizonte...</span>
+          <span id="feed-badge-inline" class="feed-date-tag"></span>
+        </div>
+
+        <div id="lines-list" class="lines-list" role="list"></div>
+      </section>
+
+      <!-- VISÃO 2: DETALHE DA LINHA (HORÁRIOS, ITINERÁRIO, GOOGLE MAPS) -->
+      <section id="view-line" class="view-section hidden">
+        <!-- Topo da linha selecionada -->
+        <div class="line-header-card">
+          <div class="line-header-top">
+            <button id="btn-back-list" class="back-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              <span>Linhas</span>
+            </button>
+            <div class="line-header-right">
+              <button id="btn-favorite" class="fav-btn" type="button" aria-label="Favoritar linha" title="Salvar nos favoritos">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                </svg>
+              </button>
+              <a id="btn-sumob-official" class="official-link-btn" href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer" title="Conferir no portal oficial SUMOB/BHTrans">
+                <span>Site SUMOB</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="line-identity">
+            <span id="detail-line-badge" class="line-code-badge">---</span>
+            <div class="line-identity-text">
+              <h2 id="detail-line-name">Carregando...</h2>
+              <div class="line-meta-pills" id="detail-line-meta"></div>
+            </div>
+          </div>
+
+          <!-- Seletor de Sentido / Ponto de Controle (PC) -->
+          <div class="direction-picker-wrap">
+            <label for="direction-select" class="picker-label">Sentido / Ponto de Controle</label>
+            <div id="direction-tabs" class="direction-tabs"></div>
+          </div>
+        </div>
+
+        <!-- Navegação Principal: Horários | Itinerário | Mapa (Google Maps) -->
+        <nav class="main-tabs" role="tablist" aria-label="Visualização da linha">
+          <button class="main-tab active" data-tab="schedule" role="tab" aria-selected="true" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Horários</span>
+          </button>
+          <button class="main-tab" data-tab="itinerary" role="tab" aria-selected="false" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+            <span>Itinerário</span>
+          </button>
+          <button class="main-tab" data-tab="map" role="tab" aria-selected="false" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            <span>Google Maps</span>
+          </button>
+        </nav>
+
+        <!-- ABA 1: QUADRO DE HORÁRIOS + DESTAQUE AGORA -->
+        <div id="panel-schedule" class="tab-panel">
+          <!-- Seletor de Tipo de Dia -->
+          <div class="day-switcher" role="tablist" aria-label="Tipo de dia">
+            <button class="day-btn" data-day="util" type="button">Dia Útil</button>
+            <button class="day-btn" data-day="sabado" type="button">Sábado</button>
+            <button class="day-btn" data-day="domingo" type="button">Dom / Feriado</button>
+          </div>
+
+          <!-- CARD DE DESTAQUE DO HORÁRIO EXATO DO MOMENTO -->
+          <div id="next-bus-card" class="next-bus-card">
+            <div class="next-bus-top">
+              <span class="live-status-label" id="next-bus-status-label">PRÓXIMA SAÍDA AGORA</span>
+              <span class="next-bus-countdown" id="next-bus-countdown">--</span>
+            </div>
+            <div class="next-bus-body">
+              <div class="next-bus-time-wrap">
+                <span class="next-bus-time" id="next-bus-time">--:--</span>
+                <span class="next-bus-subinfo" id="next-bus-subinfo">Calculando horário vigente...</span>
+              </div>
+              <button id="btn-jump-current" class="jump-now-btn" type="button">
+                Ver na grade ↓
+              </button>
+            </div>
+            <div class="interval-progress-wrap" id="interval-progress-wrap">
+              <div class="interval-progress-bar">
+                <div class="interval-progress-fill" id="interval-progress-fill"></div>
+              </div>
+            </div>
+            <div class="next-bus-neighbors" id="next-bus-neighbors"></div>
+          </div>
+
+          <!-- Resumo do horário clicado (aparece ao tocar numa célula) -->
+          <div id="selected-slot-banner" class="selected-slot-banner hidden"></div>
+
+          <!-- Grade completa de horários por faixa horária -->
+          <div class="schedule-card">
+            <div class="schedule-card-head">
+              <div>
+                <h3 id="schedule-heading">Quadro de Horários</h3>
+                <span class="schedule-sub" id="schedule-summary-text"></span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-item"><i class="dot-now"></i>Agora / Próximo</span>
+              </div>
+            </div>
+            <div id="schedule-grid" class="schedule-grid"></div>
+          </div>
+        </div>
+
+        <!-- ABA 2: ITINERÁRIO (RUAS E PARADAS) -->
+        <div id="panel-itinerary" class="tab-panel hidden">
+          <div class="itinerary-controls">
+            <div class="sub-toggle">
+              <button class="sub-toggle-btn active" data-itin-mode="streets" type="button">Ruas (Logradouros)</button>
+              <button class="sub-toggle-btn" data-itin-mode="stops" type="button">Pontos de Parada</button>
+            </div>
+            <button id="btn-see-route-map" class="cta-map-mini" type="button">
+              Ver trajeto no mapa →
+            </button>
+          </div>
+
+          <div class="itin-search-wrap">
+            <input id="itin-filter-input" type="search" placeholder="Filtrar rua ou ponto neste itinerário..." aria-label="Filtrar itinerário" />
+          </div>
+
+          <div id="itinerary-content" class="itinerary-card"></div>
+        </div>
+
+        <!-- ABA 3: TRAJETO NO GOOGLE MAPS -->
+        <div id="panel-map" class="tab-panel hidden">
+          <div class="map-card">
+            <div class="map-toolbar">
+              <div class="map-mode-switch" role="tablist" aria-label="Modo de visualização do mapa">
+                <button class="map-mode-btn active" data-map-mode="interactive" type="button">Trajeto Completo</button>
+                <button class="map-mode-btn" data-map-mode="gmaps-embed" type="button">Google Maps</button>
+              </div>
+              <div class="map-layer-actions" id="interactive-layer-controls">
+                <button id="btn-layer-toggle" class="layer-chip" type="button" title="Alternar Mapa / Satélite">Satélite</button>
+                <button id="btn-fit-route" class="layer-chip" type="button" title="Centralizar trajeto completo">Ajustar</button>
+              </div>
+            </div>
+
+            <!-- Container do Mapa Interativo (Google Maps JS API se configurado, ou Leaflet com polilinha oficial) -->
+            <div id="interactive-map-wrap" class="map-viewport-wrap">
+              <div id="route-map" class="map-canvas"></div>
+              <div class="map-legend-overlay">
+                <span class="mleg"><i class="mleg-start"></i>Início</span>
+                <span class="mleg"><i class="mleg-line"></i>Trajeto</span>
+                <span class="mleg"><i class="mleg-end"></i>Fim</span>
+              </div>
+            </div>
+
+            <!-- Container do Google Maps Embed -->
+            <div id="gmaps-embed-wrap" class="map-viewport-wrap hidden">
+              <iframe
+                id="gmaps-iframe"
+                class="gmaps-iframe"
+                title="Trajeto no Google Maps"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                allowfullscreen
+              ></iframe>
+            </div>
+
+            <!-- Rodapé de ações do Google Maps -->
+            <div class="map-footer-actions">
+              <div class="map-route-summary" id="map-route-summary"></div>
+              <a id="btn-open-google-maps" class="gmaps-primary-btn" href="#" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span>Abrir trajeto no Google Maps</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>
+        <strong>Meu Busão</strong> • Dados oficiais de transporte coletivo de Belo Horizonte
+        (<a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans</a>).
+      </p>
+      <p style="margin-top:6px;">
+        <a href="https://github.com/tircsis/meu-busao/releases/latest/download/MeuBusao-v1.0.apk" target="_blank" rel="noopener noreferrer">Baixar App Android (.apk)</a>
+      </p>
+    </footer>
+  </div>
+
+  <!-- MODAL DE CONFIGURAÇÕES, SIMULAÇÃO DE HORÁRIO E SINCRONIZAÇÃO -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="settings-title">Configurações & Dados</h2>
+        <button id="btn-close-settings" class="icon-btn-dark" type="button" aria-label="Fechar configurações">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="settings-block">
+          <h3>Base oficial SUMOB / BHTrans</h3>
+          <p class="settings-meta" id="settings-feed-info">Carregando informações da base...</p>
+          <div class="settings-row">
+            <button id="btn-sync-now" class="btn-secondary" type="button">Atualizar horários agora</button>
+            <a class="btn-ghost" href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">Abrir portal SUMOB</a>
+          </div>
+          <p class="sync-feedback hidden" id="sync-feedback"></p>
+        </div>
+
+        <div class="settings-block">
+          <h3>Simular outro horário</h3>
+          <p class="settings-desc">Quer ver qual ônibus passará em outro horário? Escolha abaixo para destacar esse horário no quadro.</p>
+          <div class="settings-row">
+            <input id="sim-time-input" type="time" class="time-input" aria-label="Escolher horário simulado" />
+            <button id="btn-apply-sim" class="btn-primary-sm" type="button">Aplicar</button>
+            <button id="btn-clear-sim" class="btn-ghost" type="button">Usar agora</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
+          <h3>Google Maps API Key (opcional)</h3>
+          <p class="settings-desc">O mapa já funciona sem chave. Se quiser renderizar o trajeto usando o Google Maps JS SDK nativo diretamente no app, informe sua chave abaixo (salva apenas neste navegador).</p>
+          <div class="settings-row">
+            <input id="gmaps-key-input" type="password" class="text-input" placeholder="AIzaSy..." autocomplete="off" />
+            <button id="btn-save-gmaps-key" class="btn-secondary" type="button">Salvar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

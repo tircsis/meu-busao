@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: meu-busao
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /api/status
+    envVars:
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+data/GTFSBHTRANS.zip
+data/meubusao.db
+data/meubusao.db.tmp
+dist/
+android/build/
+android/*.jks
+releases/
+.DS_Store

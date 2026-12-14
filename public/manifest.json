@@ -1,0 +1,18 @@
+{
+  "name": "Meu Busão — Horários e Itinerários BH",
+  "short_name": "Meu Busão",
+  "description": "Consulte quadros de horários, próximo ônibus em tempo real, itinerários e trajetos no Google Maps das linhas de ônibus de Belo Horizonte (SUMOB/BHTrans).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#0B3D60",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
