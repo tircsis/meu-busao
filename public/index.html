@@ -293,13 +293,20 @@
 
     <footer class="app-footer">
       <p>
-        <strong>Meu Busão</strong> • Dados oficiais de transporte coletivo de Belo Horizonte
-        (<a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans</a>).
+        <strong>Meu Busão</strong> • App independente sem vínculo oficial com a PBH/SUMOB/BHTrans.
+        Dados públicos de <a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans</a>.
       </p>
       <p style="margin-top:6px;">
-        <a href="./download/MeuBusao-v1.0.apk" download="MeuBusao-v1.0.apk">Baixar App Android (.apk)</a>
+        <a href="./privacidade.html">Política de Privacidade</a>
+        <span aria-hidden="true"> • </span>
+        <a id="footer-apk-link" href="./download/MeuBusao-v1.1.0-release.apk" download="MeuBusao-v1.1.0-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
+  </div>
+
+  <!-- Banner Google AdSense fixo no rodapé (exibido apenas na versão Web; no App Android usa AdMob SDK nativo) -->
+  <div id="web-ad-footer" class="web-ad-footer hidden" aria-label="Publicidade">
+    <div id="web-ad-slot-container" class="web-ad-slot-container"></div>
   </div>
 
   <!-- MODAL DE CONFIGURAÇÕES, SIMULAÇÃO DE HORÁRIO E SINCRONIZAÇÃO -->
@@ -346,6 +353,7 @@
   </div>
 
   <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./ads-config.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

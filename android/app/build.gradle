@@ -1,0 +1,74 @@
+plugins {
+    id 'com.android.application'
+}
+
+def adsProps = new Properties()
+def adsPropsFile = rootProject.file("ads.properties")
+if (adsPropsFile.exists()) {
+    adsPropsFile.withInputStream { adsProps.load(it) }
+}
+def admobAppId = System.getenv("ADMOB_APP_ID") ?: adsProps.getProperty("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
+def admobBannerUnitId = System.getenv("ADMOB_BANNER_UNIT_ID") ?: adsProps.getProperty("ADMOB_BANNER_UNIT_ID", "ca-app-pub-3940256099942544/6300978111")
+
+android {
+    namespace 'br.com.meubusao.bh'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "br.com.meubusao.bh"
+        minSdk 24
+        targetSdk 35
+        versionCode 2
+        versionName "1.1.0"
+
+        manifestPlaceholders = [
+            admobAppId: admobAppId
+        ]
+        buildConfigField "String", "ADMOB_BANNER_UNIT_ID", "\"${admobBannerUnitId}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = rootProject.file("meubusao-release.jks")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "MeuBusaoBH2026"
+                keyAlias System.getenv("KEY_ALIAS") ?: "meubusao"
+                keyPassword System.getenv("KEY_PASSWORD") ?: "MeuBusaoBH2026"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (rootProject.file("meubusao-release.jks").exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.gms:play-services-ads:23.6.0'
+}

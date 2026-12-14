@@ -1,13 +1,13 @@
 package br.com.meubusao.bh;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.Window;
 import android.webkit.WebChromeClient;
@@ -16,6 +16,15 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.AdSize;
+import com.google.android.gms.ads.AdView;
+import com.google.android.gms.ads.MobileAds;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -26,11 +35,14 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-public class MainActivity extends Activity {
+public class MainActivity extends AppCompatActivity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + APP_HOST + "/index.html";
+
     private WebView webView;
+    private FrameLayout adContainerView;
+    private AdView adView;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -39,18 +51,49 @@ public class MainActivity extends Activity {
 
         Window window = getWindow();
         window.setStatusBarColor(0xFF0B3D60);
+        window.setNavigationBarColor(0xFFFFFFFF);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
-            // Ícones escuros na barra de navegação branca, claros na barra de status azul
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             decor.setSystemUiVisibility(flags);
         }
 
-        webView = new WebView(this);
-        setContentView(webView);
+        setContentView(R.layout.activity_main);
 
+        webView = findViewById(R.id.webview);
+        adContainerView = findViewById(R.id.ad_banner_container);
+
+        configureWebView();
+
+        // Navegação moderna do botão Voltar (compatível com Android 13/14/15 predictive back)
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState);
+        } else {
+            webView.loadUrl(START_URL);
+        }
+
+        // Inicializa o Google Mobile Ads SDK (AdMob) em segundo plano e carrega o Banner no rodapé
+        new Thread(() -> MobileAds.initialize(this, initializationStatus ->
+            runOnUiThread(this::loadAdaptiveFooterBanner)
+        )).start();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebView() {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -64,6 +107,7 @@ public class MainActivity extends Activity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.1");
 
         webView.setWebViewClient(new LocalAssetsWebViewClient(getAssets()));
         webView.setWebChromeClient(new WebChromeClient() {
@@ -75,7 +119,6 @@ public class MainActivity extends Activity {
                     openExternalUrl(extra);
                     return false;
                 }
-                // Fallback para capturar a URL de abertura de janela target="_blank"
                 WebView tempWebView = new WebView(MainActivity.this);
                 tempWebView.setWebViewClient(new WebViewClient() {
                     @Override
@@ -91,12 +134,40 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+    }
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(START_URL);
+    private void loadAdaptiveFooterBanner() {
+        if (isFinishing() || isDestroyed() || adContainerView == null) {
+            return;
         }
+        String adUnitId = BuildConfig.ADMOB_BANNER_UNIT_ID;
+        if (adUnitId == null || adUnitId.trim().isEmpty()) {
+            adContainerView.setVisibility(View.GONE);
+            return;
+        }
+
+        adContainerView.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            adView = new AdView(this);
+            adView.setAdUnitId(adUnitId);
+            adView.setAdSize(getAdaptiveBannerSize());
+
+            adContainerView.removeAllViews();
+            adContainerView.addView(adView);
+
+            AdRequest adRequest = new AdRequest.Builder().build();
+            adView.loadAd(adRequest);
+        });
+    }
+
+    private AdSize getAdaptiveBannerSize() {
+        DisplayMetrics outMetrics = getResources().getDisplayMetrics();
+        float adWidthPixels = adContainerView.getWidth();
+        if (adWidthPixels <= 0) {
+            adWidthPixels = outMetrics.widthPixels;
+        }
+        int adWidth = (int) (adWidthPixels / outMetrics.density);
+        return AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, adWidth);
     }
 
     private void openExternalUrl(String url) {
@@ -105,8 +176,31 @@ public class MainActivity extends Activity {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
         } catch (Exception ignored) {
-            // Nenhum app disponível para abrir a URL
         }
+    }
+
+    @Override
+    protected void onPause() {
+        if (adView != null) {
+            adView.pause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (adView != null) {
+            adView.resume();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (adView != null) {
+            adView.destroy();
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -114,15 +208,6 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(outState);
         if (webView != null) {
             webView.saveState(outState);
-        }
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
         }
     }
 
@@ -140,7 +225,6 @@ public class MainActivity extends Activity {
             if (APP_HOST.equalsIgnoreCase(host)) {
                 return false;
             }
-            // Abre Google Maps, site da SUMOB e demais links externos nos apps nativos do celular
             openExternalUrl(uri.toString());
             return true;
         }
@@ -161,7 +245,6 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
 
-            // Proteção contra path traversal
             if (path.contains("..")) {
                 return notFound();
             }

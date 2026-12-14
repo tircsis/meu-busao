@@ -5,6 +5,10 @@ data/meubusao.db
 data/meubusao.db.tmp
 dist/
 android/build/
+android/.gradle/
+android/app/build/
+android/app/src/main/assets/
+android/local.properties
 android/*.jks
 releases/
 .DS_Store

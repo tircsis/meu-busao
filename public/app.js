@@ -1516,11 +1516,66 @@
   }
 
   /* ------------------------------------------------------------------------
+     Web AdSense Banner (somente navegador web — no Android usa AdMob nativo)
+     ------------------------------------------------------------------------ */
+
+  function initWebAdSenseBanner() {
+    const isAndroidApp =
+      window.location.hostname === "appassets.androidplatform.net" ||
+      /MeuBusaoAndroid/i.test(navigator.userAgent || "");
+
+    if (isAndroidApp) {
+      // Dentro do app Android, o banner nativo AdMob já fica fixo no rodapé;
+      // ocultamos o link de download do APK e nunca carregamos AdSense na WebView.
+      const apkLink = $("footer-apk-link");
+      if (apkLink) {
+        if (apkLink.previousElementSibling) apkLink.previousElementSibling.style.display = "none";
+        apkLink.style.display = "none";
+      }
+      return;
+    }
+
+    const cfg = window.MEUBUSAO_WEB_ADS || {};
+    const client = (cfg.adsenseClient || "").trim();
+    const slot = (cfg.adsenseBannerSlot || "").trim();
+    if (!client || !slot) return;
+
+    const footerWrap = $("web-ad-footer");
+    const slotBox = $("web-ad-slot-container");
+    if (!footerWrap || !slotBox) return;
+
+    footerWrap.classList.remove("hidden");
+    document.body.classList.add("has-web-ad");
+
+    const script = document.createElement("script");
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}`;
+    document.head.appendChild(script);
+
+    const ins = document.createElement("ins");
+    ins.className = "adsbygoogle";
+    ins.style.display = "inline-block";
+    ins.style.width = "100%";
+    ins.style.height = "50px";
+    ins.setAttribute("data-ad-client", client);
+    ins.setAttribute("data-ad-slot", slot);
+    slotBox.appendChild(ins);
+
+    try {
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+    } catch {
+      // AdSense script carregará de forma assíncrona
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
   async function init() {
     bindEvents();
+    initWebAdSenseBanner();
     startLiveTimers();
     await Promise.all([fetchStatus(), fetchAllLines()]);
 
