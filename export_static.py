@@ -98,10 +98,13 @@ def export_static():
         dir_rows = conn.execute(
             """
             SELECT direction_key, direction_id, direction_name, headsign, subline,
+                   service_mode, mode_label, is_round_trip, return_seq, return_stop_name, return_offset_min,
                    shape_id, trip_count, avg_duration_min, stops_count, streets_json
             FROM directions
             WHERE route_id = ?
-            ORDER BY direction_id ASC, trip_count DESC
+            ORDER BY direction_id ASC,
+                     CASE service_mode WHEN 'paradora' THEN 0 WHEN 'direta' THEN 1 WHEN 'semi_expressa' THEN 2 WHEN 'variante' THEN 3 ELSE 4 END ASC,
+                     trip_count DESC
             """,
             (rid,),
         ).fetchall()
@@ -120,6 +123,12 @@ def export_static():
                     "direction_name": d["direction_name"],
                     "headsign": d["headsign"],
                     "subline": d["subline"],
+                    "service_mode": d["service_mode"],
+                    "mode_label": d["mode_label"],
+                    "is_round_trip": d["is_round_trip"],
+                    "return_seq": d["return_seq"],
+                    "return_stop_name": d["return_stop_name"],
+                    "return_offset_min": d["return_offset_min"],
                     "avg_duration_min": d["avg_duration_min"],
                     "stops_count": d["stops_count"],
                 }
@@ -161,6 +170,12 @@ def export_static():
                     "direction_key": dkey,
                     "direction_name": d["direction_name"],
                     "headsign": d["headsign"],
+                    "service_mode": d["service_mode"],
+                    "mode_label": d["mode_label"],
+                    "is_round_trip": d["is_round_trip"],
+                    "return_seq": d["return_seq"],
+                    "return_stop_name": d["return_stop_name"],
+                    "return_offset_min": d["return_offset_min"],
                     "avg_duration_min": d["avg_duration_min"],
                     "stops_count": len(stops),
                 },

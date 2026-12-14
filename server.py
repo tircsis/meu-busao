@@ -25,7 +25,8 @@ HOST = os.environ.get("HOST", "0.0.0.0")
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
 
 _sync_lock = threading.Lock()
-_sync_state = {"running": False, "last_error": None}
+_sync_state = {"running": False, "last_error": None, "last_started": 0.0}
+SYNC_COOLDOWN_SECONDS = 60.0
 
 
 def natural_route_sort_key(short_name: str):
@@ -63,12 +64,10 @@ def build_google_maps_urls(stops, shape):
     origin = pts[0]
     destination = pts[-1]
 
-    # Se for linha circular (origem muito próxima do destino), usa o ponto mais distante como destino intermediário
     def dist_sq(a, b):
         return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 
     is_circular = dist_sq(origin, destination) < 0.00002  # ~400m
-    # Amostrar até 8 waypoints intermediários ao longo do trajeto real
     max_wp = 8
     inner_pts = pts[1:-1]
     waypoints = []
@@ -97,7 +96,6 @@ def build_google_maps_urls(stops, shape):
 
     directions_url = "https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params)
 
-    # URL embed clássica do Google Maps (funciona sem API key!) mostrando rota origem -> destino
     if is_circular and len(pts) > 3:
         mid = pts[len(pts) // 2]
         embed_dest = f"{mid[0]:.5f},{mid[1]:.5f}"
@@ -119,11 +117,15 @@ def build_google_maps_urls(stops, shape):
 
 
 def run_sync_background():
+    import time as _time
     with _sync_lock:
         if _sync_state["running"]:
-            return False
+            return False, "Sincronização já está em andamento."
+        if (_time.time() - _sync_state["last_started"]) < SYNC_COOLDOWN_SECONDS:
+            return False, "Aguarde 1 minuto antes de sincronizar novamente."
         _sync_state["running"] = True
         _sync_state["last_error"] = None
+        _sync_state["last_started"] = _time.time()
 
     def worker():
         try:
@@ -141,7 +143,7 @@ def run_sync_background():
             _sync_state["running"] = False
 
     threading.Thread(target=worker, daemon=True).start()
-    return True
+    return True, "Sincronização com a SUMOB/BHTrans iniciada."
 
 
 class MeuBusaoHandler(BaseHTTPRequestHandler):
@@ -150,19 +152,27 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         sys.stderr.write(f"[MeuBusao] {self.address_string()} - {format % args}\n")
 
+    def send_security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+
     def send_json(self, payload, status=HTTPStatus.OK):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        self.send_security_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
 
     def send_static_file(self, rel_path: str):
-        safe_path = os.path.normpath(os.path.join(PUBLIC_DIR, rel_path.lstrip("/")))
-        if not safe_path.startswith(os.path.abspath(PUBLIC_DIR)) or not os.path.isfile(safe_path):
+        abs_public = os.path.abspath(PUBLIC_DIR)
+        clean_rel = urllib.parse.unquote(rel_path).lstrip("/").replace("\\", "/")
+        safe_path = os.path.abspath(os.path.normpath(os.path.join(abs_public, clean_rel)))
+        if os.path.commonpath([abs_public, safe_path]) != abs_public or not os.path.isfile(safe_path):
             self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
             return
         ctype, _ = mimetypes.guess_type(safe_path)
@@ -173,6 +183,7 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
         with open(safe_path, "rb") as f:
             data = f.read()
         self.send_response(HTTPStatus.OK)
+        self.send_security_headers()
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -190,13 +201,13 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/sync":
-            started = run_sync_background()
+            started, msg = run_sync_background()
             self.send_json(
                 {
                     "ok": True,
                     "started": started,
                     "running": _sync_state["running"],
-                    "message": "Sincronização com a SUMOB/BHTrans iniciada." if started else "Sincronização já está em andamento.",
+                    "message": msg,
                 }
             )
             return
@@ -326,10 +337,13 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             dir_rows = conn.execute(
                 """
                 SELECT direction_key, direction_id, direction_name, headsign, subline,
+                       service_mode, mode_label, is_round_trip, return_seq, return_stop_name, return_offset_min,
                        shape_id, trip_count, avg_duration_min, stops_count, streets_json
                 FROM directions
                 WHERE route_id = ?
-                ORDER BY direction_id ASC, trip_count DESC
+                ORDER BY direction_id ASC,
+                         CASE service_mode WHEN 'paradora' THEN 0 WHEN 'direta' THEN 1 WHEN 'semi_expressa' THEN 2 WHEN 'variante' THEN 3 ELSE 4 END ASC,
+                         trip_count DESC
                 """,
                 (rid,),
             ).fetchall()
@@ -459,6 +473,12 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                     "direction_key": drow["direction_key"],
                     "direction_name": drow["direction_name"],
                     "headsign": drow["headsign"],
+                    "service_mode": drow["service_mode"],
+                    "mode_label": drow["mode_label"],
+                    "is_round_trip": drow["is_round_trip"],
+                    "return_seq": drow["return_seq"],
+                    "return_stop_name": drow["return_stop_name"],
+                    "return_offset_min": drow["return_offset_min"],
                     "avg_duration_min": drow["avg_duration_min"],
                     "stops_count": len(stops),
                 },

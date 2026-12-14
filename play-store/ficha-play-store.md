@@ -1,7 +1,7 @@
 # Guia de Publicação — Google Play Console (Meu Busão)
 
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
-- **Arquivo exigido pelo Play Console:** `releases/MeuBusao-v1.1.0-release.aab` (Android App Bundle assinado, `targetSdk 35`, `minSdk 24`).
+- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.3.0-release.aab` (Android App Bundle assinado, `versionCode 4`, `versionName 1.3.0`, `targetSdk 35`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
 - **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (Alias: `meubusao`, Senha padrão: `MeuBusaoBH2026`). *Ative o Play App Signing ao criar o app no Console.*
 
@@ -22,18 +22,20 @@
   `Meu Busão — Horários BH`
 
 - **Descrição curta (máx. 80 caracteres):**
-  `Horários de ônibus de BH em tempo real, itinerários e trajetos no Google Maps.`
+  `Horários de ônibus de BH, direto/parador, meu ponto, alarmes e trajeto no mapa.`
 
 - **Descrição completa:**
 ```text
 Consulte de forma rápida, leve e prática os quadros de horários, o próximo ônibus agora, o itinerário completo e o trajeto no Google Maps de todas as linhas de ônibus de Belo Horizonte!
 
 PRINCIPAIS RECURSOS:
-• Busca inteligente e lista completa: encontre qualquer uma das 326 linhas de Belo Horizonte (convencionais, MOVE e suplementares) digitando o número, nome ou bairro, ou navegando pela lista organizada.
+• Busca inteligente e lista completa: encontre qualquer uma das 326 linhas de Belo Horizonte (MOVE amarelo, Alimentadoras/Convencionais e Suplementares) digitando o número, nome ou bairro, ou navegando pela lista organizada.
+• Direto, Semi-Expresso, Parador e Madrugão explícitos: linhas com modalidades diferentes (como a linha 51) exibem abas claras separando Paradora, Direta Manhã, Direta Tarde, Semi-Expressa e Madrugão para você nunca confundir.
+• Ida e Retorno (Centro → Estação): nas linhas radiais de ponto de controle único, alterne com 1 toque entre Ida e Retorno com previsão de saída do Centro de volta para a estação e itinerário separado.
 • Destaque do horário exato do momento: o Meu Busão identifica automaticamente o dia (Dia Útil, Sábado ou Domingo/Feriado) no fuso de Belo Horizonte e destaca o próximo ônibus com contagem regressiva, horário anterior e seguinte.
-• Itinerário completo: visualize a lista de ruas (logradouros) e todos os pontos de parada com tempo estimado a partir da saída.
+• Meu Ponto (tempo até o ônibus chegar): marque no itinerário a rua/ponto onde você embarca e veja automaticamente quanto tempo falta para o próximo ônibus chegar exatamente ao seu ponto.
+• Alarmes com som e notificação push: programe alertas para o horário do seu ônibus favorito (na hora ou 5 a 30 min antes) para ser avisado ao sair de casa.
 • Trajeto no Google Maps: veja o percurso completo traçado no mapa interativo com marcadores de início, fim e paradas clicáveis, além de abrir a rota diretamente no aplicativo Google Maps.
-• Favoritas e acesso rápido: salve as linhas que você usa todo dia para abrir em um toque.
 • Funciona mesmo sem internet para consultar horários e itinerários já embutidos no app.
 
 AVISO DE INDEPENDÊNCIA E FONTE DOS DADOS:

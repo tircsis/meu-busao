@@ -141,7 +141,10 @@ public class MainActivity extends AppCompatActivity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
+        settings.setDatabaseEnabled(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSaveFormData(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
@@ -149,9 +152,9 @@ public class MainActivity extends AppCompatActivity {
         settings.setDisplayZoomControls(false);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.3");
 
         // Ponte nativa para agendar alarmes + push notifications com sinal sonoro
         webView.addJavascriptInterface(new BusAlarmBridge(), "MeuBusaoAlarm");
@@ -162,7 +165,7 @@ public class MainActivity extends AppCompatActivity {
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 WebView.HitTestResult result = view.getHitTestResult();
                 String extra = result != null ? result.getExtra() : null;
-                if (extra != null && (extra.startsWith("http://") || extra.startsWith("https://"))) {
+                if (extra != null && isAllowedExternalUrl(extra)) {
                     openExternalUrl(extra);
                     return false;
                 }
@@ -183,6 +186,12 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private String sanitizeText(String input, int maxLen) {
+        if (input == null) return "";
+        String cleaned = input.replaceAll("[\\p{Cntrl}&&[^\n\t]]", "").trim();
+        return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
+    }
+
     private class BusAlarmBridge {
         @JavascriptInterface
         public void scheduleAlarm(
@@ -196,16 +205,23 @@ public class MainActivity extends AppCompatActivity {
             String body,
             String repeatMode
         ) {
+            final String safeLine = sanitizeText(lineCode, 16);
+            final String safeTitle = sanitizeText(title, 100);
+            final String safeBody = sanitizeText(body, 220);
+            final String safeRepeat = ("daily".equals(repeatMode) || "weekdays".equals(repeatMode)) ? repeatMode : "once";
+            final long now = System.currentTimeMillis();
+            final long safeTrigger = Math.max(now + 5000L, Math.min(triggerAtMs, now + 8L * 86400000L));
+
             runOnUiThread(() -> {
                 ensureNotificationPermission();
                 BusAlarmReceiver.scheduleAlarm(
                     getApplicationContext(),
                     id,
-                    lineCode,
-                    triggerAtMs,
-                    title,
-                    body,
-                    repeatMode
+                    safeLine,
+                    safeTrigger,
+                    safeTitle,
+                    safeBody,
+                    safeRepeat
                 );
             });
         }
@@ -217,9 +233,11 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void testNotification(String title, String body) {
+            final String safeTitle = sanitizeText(title, 100);
+            final String safeBody = sanitizeText(body, 220);
             runOnUiThread(() -> {
                 ensureNotificationPermission();
-                BusAlarmReceiver.showAlarmNotification(getApplicationContext(), 999999, null, title, body);
+                BusAlarmReceiver.showAlarmNotification(getApplicationContext(), 999999, null, safeTitle, safeBody);
             });
         }
     }
@@ -258,9 +276,20 @@ public class MainActivity extends AppCompatActivity {
         return AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, adWidth);
     }
 
+    private boolean isAllowedExternalUrl(String url) {
+        if (url == null) return false;
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        return "https".equalsIgnoreCase(scheme) || "geo".equalsIgnoreCase(scheme);
+    }
+
     private void openExternalUrl(String url) {
+        if (!isAllowedExternalUrl(url)) {
+            return;
+        }
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
         } catch (Exception ignored) {
@@ -333,7 +362,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception ignored) {
             }
 
-            if (path.contains("..")) {
+            if (path.contains("..") || path.contains("\\") || path.indexOf('\0') >= 0) {
                 return notFound();
             }
 

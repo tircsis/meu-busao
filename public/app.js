@@ -25,6 +25,7 @@
     activeTab: "schedule", // 'schedule' | 'itinerary' | 'map'
     activeDay: null, // 'util' | 'sabado' | 'domingo'
     activeDirectionKey: null,
+    tripLeg: "ida", // 'ida' | 'retorno' (para linhas radiais de PC único)
     selectedSlotIndex: null,
 
     lineData: null, // retorno de /api/lines/:code
@@ -91,6 +92,7 @@
     detailLineMeta: $("detail-line-meta"),
     busFleetStrip: $("bus-fleet-strip"),
     directionTabs: $("direction-tabs"),
+    tripLegSwitcher: $("trip-leg-switcher"),
 
     panelSchedule: $("panel-schedule"),
     panelItinerary: $("panel-itinerary"),
@@ -365,6 +367,7 @@
 
     state.currentView = "line";
     state.activeTab = "schedule";
+    state.tripLeg = "ida";
     state.selectedSlotIndex = null;
     state.itinFilter = "";
     el.itinFilterInput.value = "";
@@ -684,6 +687,13 @@
      Line Detail View — Header, Bus Artwork & Directions
      ------------------------------------------------------------------------ */
 
+  function modeIconPrefix(serviceMode) {
+    if (serviceMode === "direta" || serviceMode === "semi_expressa") return "⚡ ";
+    if (serviceMode === "madrugao") return "🌙 ";
+    if (serviceMode === "variante") return "↪ ";
+    return "🚌 ";
+  }
+
   function renderLineHeader() {
     const { route, directions } = state.lineData;
 
@@ -695,12 +705,15 @@
     el.detailLineName.textContent = route.long_name;
     el.btnSumobOfficial.href = route.sumob_url || "https://portalsumob.pbh.gov.br/quadrodehorario";
 
+    const activeDir = directions.find((d) => d.direction_key === state.activeDirectionKey);
     const pills = [];
     pills.push(`<span class="meta-chip">${routeFleetLabel(route)}</span>`);
+    if (activeDir && activeDir.mode_label && activeDir.mode_label !== "Principal") {
+      pills.push(`<span class="meta-chip">${modeIconPrefix(activeDir.service_mode)}${escapeHtml(activeDir.mode_label)}</span>`);
+    }
     if (route.fare !== null && route.fare !== undefined) {
       pills.push(`<span class="meta-chip fare">${formatFare(route.fare)}</span>`);
     }
-    const activeDir = directions.find((d) => d.direction_key === state.activeDirectionKey);
     if (activeDir && activeDir.avg_duration_min > 0) {
       pills.push(`<span class="meta-chip">~${activeDir.avg_duration_min} min de viagem</span>`);
     }
@@ -721,21 +734,49 @@
 
     updateFavoriteButton();
 
+    const showModePill = directions.length > 1 || (activeDir && activeDir.service_mode !== "paradora");
     el.directionTabs.innerHTML = directions
       .map((d) => {
         const isActive = d.direction_key === state.activeDirectionKey;
+        const mode = d.service_mode || "paradora";
+        const modeLbl = d.mode_label || "Principal";
         const dur = d.avg_duration_min ? `~${d.avg_duration_min} min` : "";
         const stopsTxt = d.stops_count ? `${d.stops_count} paradas` : "";
         const hasMyStop = Boolean(state.myStops[d.direction_key]);
         const sub = [stopsTxt, dur, hasMyStop ? "📍 Meu Ponto" : ""].filter(Boolean).join(" • ");
+        const pillHtml = showModePill
+          ? `<span class="mode-pill mode-${escapeHtml(mode)}">${modeIconPrefix(mode)}${escapeHtml(modeLbl)}</span>`
+          : "";
         return `
           <button class="dir-tab-btn ${isActive ? "active" : ""}" type="button" data-dir-key="${escapeHtml(d.direction_key)}">
+            ${pillHtml}
             <span class="dir-tab-title">${escapeHtml(d.direction_name)}</span>
             ${sub ? `<span class="dir-tab-sub">${escapeHtml(sub)}</span>` : ""}
           </button>
         `;
       })
       .join("");
+
+    // Alternador Ida vs Retorno (Centro -> Estação) para linhas radiais de PC único
+    if (el.tripLegSwitcher) {
+      if (activeDir && activeDir.is_round_trip && activeDir.return_offset_min > 0) {
+        el.tripLegSwitcher.classList.remove("hidden");
+        const pcShort = (activeDir.direction_name || "Estação").replace(/^PC\d+\s*-\s*/i, "");
+        const idaBtn = el.tripLegSwitcher.querySelector('[data-leg="ida"]');
+        const retBtn = el.tripLegSwitcher.querySelector('[data-leg="retorno"]');
+        if (idaBtn) {
+          idaBtn.textContent = `➡️ Ida (${pcShort})`;
+          idaBtn.classList.toggle("active", state.tripLeg !== "retorno");
+        }
+        if (retBtn) {
+          retBtn.textContent = `↩️ Retorno (Centro → ${pcShort})`;
+          retBtn.classList.toggle("active", state.tripLeg === "retorno");
+        }
+      } else {
+        state.tripLeg = "ida";
+        el.tripLegSwitcher.classList.add("hidden");
+      }
+    }
   }
 
   function setActiveTab(tab) {
@@ -896,14 +937,35 @@
       btn.title = `${count} partidas`;
     });
 
-    const slots = dirSched[state.activeDay] || [];
-    const isViewingToday = state.activeDay === bh.todayType;
+    const rawSlots = dirSched[state.activeDay] || [];
+    const isReturnLeg = Boolean(dirObj && dirObj.is_round_trip && state.tripLeg === "retorno" && dirObj.return_offset_min > 0);
+    const legOffset = isReturnLeg ? Number(dirObj.return_offset_min) : 0;
 
-    el.scheduleHeading.textContent = `Quadro de Horários — ${dayLabel(state.activeDay)}`;
+    // Quando o usuário seleciona "Retorno (Centro -> Estação)", projetamos os horários a partir do ponto de retorno
+    const slots = rawSlots.map((s) => ({
+      ...s,
+      pcTime: s.time,
+      pcMinutes: s.minutes,
+      minutes: s.minutes + legOffset,
+      time: legOffset > 0 ? formatMinutesHHMM(s.minutes + legOffset) : s.time,
+    }));
+
+    const isViewingToday = state.activeDay === bh.todayType;
+    const modeTag =
+      dirObj && dirObj.mode_label && dirObj.mode_label !== "Principal"
+        ? ` • ${modeIconPrefix(dirObj.service_mode)}${dirObj.mode_label}`
+        : "";
+
+    el.scheduleHeading.textContent = isReturnLeg
+      ? `Retorno Estimado (Centro → Estação) — ${dayLabel(state.activeDay)}`
+      : `Quadro de Horários — ${dayLabel(state.activeDay)}`;
+
     el.scheduleSummaryText.textContent =
       slots.length > 0
-        ? `${slots.length} partidas • ${dirObj ? dirObj.direction_name : ""}`
-        : `Sem viagens programadas para ${dayLabel(state.activeDay)} neste sentido`;
+        ? isReturnLeg
+          ? `${slots.length} viagens${modeTag} • Ref. retorno: ${dirObj.return_stop_name} (~+${legOffset} min da saída)`
+          : `${slots.length} partidas${modeTag} • ${dirObj ? dirObj.direction_name : ""}`
+        : `Sem viagens programadas para ${dayLabel(state.activeDay)} nesta modalidade`;
 
     el.selectedSlotBanner.classList.add("hidden");
 
@@ -912,13 +974,13 @@
       el.nextBusStatusLabel.textContent = `SEM OPERAÇÃO (${dayLabel(state.activeDay).toUpperCase()})`;
       el.nextBusCountdown.textContent = "—";
       el.nextBusTime.textContent = "--:--";
-      el.nextBusSubinfo.textContent = "Esta linha não possui partidas cadastradas neste dia ou sentido.";
+      el.nextBusSubinfo.textContent = "Esta modalidade não possui partidas cadastradas neste dia. Experimente alternar o dia ou a modalidade acima.";
       el.intervalProgressWrap.classList.add("hidden");
       el.nextBusNeighbors.innerHTML = "";
       el.btnJumpCurrent.classList.add("hidden");
       el.myStopEtaCard.classList.add("hidden");
       el.btnPromptMyStop.classList.add("hidden");
-      el.scheduleGrid.innerHTML = `<div class="empty-state">Nenhuma partida programada para <strong>${dayLabel(state.activeDay)}</strong> neste ponto de controle. Experimente alternar o dia ou o sentido acima.</div>`;
+      el.scheduleGrid.innerHTML = `<div class="empty-state">Nenhuma partida programada para <strong>${dayLabel(state.activeDay)}</strong> nesta modalidade. Experimente alternar o dia ou escolher outra modalidade acima (ex.: Paradora / Direta).</div>`;
       return;
     }
 
@@ -939,30 +1001,44 @@
     el.nextBusCard.classList.toggle("inactive-day", !isViewingToday);
     el.btnJumpCurrent.classList.remove("hidden");
 
+    const actionVerb = isReturnLeg ? "RETORNO DO CENTRO" : "PRÓXIMA SAÍDA";
     if (isViewingToday) {
       if (wrapsTomorrow) {
-        el.nextBusStatusLabel.textContent = "PRÓXIMA SAÍDA (AMANHÃ CEDO)";
+        el.nextBusStatusLabel.textContent = `${actionVerb} (AMANHÃ CEDO)`;
         el.nextBusCountdown.textContent = formatDurationDiff(diffMin);
       } else if (diffMin === 0) {
-        el.nextBusStatusLabel.textContent = "HORÁRIO EXATO AGORA";
-        el.nextBusCountdown.textContent = "Saindo agora!";
+        el.nextBusStatusLabel.textContent = isReturnLeg ? "PASSANDO NO RETORNO AGORA" : "HORÁRIO EXATO AGORA";
+        el.nextBusCountdown.textContent = isReturnLeg ? "Passando agora!" : "Saindo agora!";
       } else {
-        el.nextBusStatusLabel.textContent = bh.isSimulated ? "PRÓXIMA SAÍDA (SIMULADO)" : "PRÓXIMA SAÍDA AGORA";
-        el.nextBusCountdown.textContent = `Sai ${formatDurationDiff(diffMin)}`;
+        el.nextBusStatusLabel.textContent = bh.isSimulated ? `${actionVerb} (SIMULADO)` : `${actionVerb} AGORA`;
+        el.nextBusCountdown.textContent = `${isReturnLeg ? "Passa" : "Sai"} ${formatDurationDiff(diffMin)}`;
       }
     } else {
-      el.nextBusStatusLabel.textContent = `PRÓXIMO HORÁRIO ÀS ${bh.hhmm} (${dayLabel(state.activeDay).toUpperCase()})`;
+      el.nextBusStatusLabel.textContent = `${actionVerb} ÀS ${bh.hhmm} (${dayLabel(state.activeDay).toUpperCase()})`;
       el.nextBusCountdown.textContent = wrapsTomorrow ? "Primeiro do dia" : formatDurationDiff(diffMin);
     }
 
     el.nextBusTime.textContent = nextSlot.time;
-    const arrivalEst =
-      nextSlot.duration && nextSlot.duration > 0
-        ? ` • Chegada est. ${formatMinutesHHMM(nextSlot.minutes + nextSlot.duration)} (~${nextSlot.duration} min)`
-        : dirObj && dirObj.avg_duration_min
-          ? ` • Viagem média ~${dirObj.avg_duration_min} min`
-          : "";
-    el.nextBusSubinfo.textContent = `${dirObj ? dirObj.direction_name : ""}${arrivalEst}`;
+    const modeDesc =
+      dirObj && dirObj.service_mode === "direta"
+        ? `⚡ ${dirObj.mode_label} (${dirObj.stops_count} paradas)`
+        : dirObj && dirObj.service_mode === "semi_expressa"
+          ? `⚡ Semi-Expressa (${dirObj.stops_count} paradas)`
+          : dirObj && dirObj.mode_label && dirObj.mode_label !== "Principal"
+            ? `${modeIconPrefix(dirObj.service_mode)}${dirObj.mode_label} (${dirObj.stops_count} paradas)`
+            : "";
+
+    if (isReturnLeg) {
+      el.nextBusSubinfo.textContent = `${modeDesc ? modeDesc + " • " : ""}Retorno em ${dirObj.return_stop_name} (saiu da estação às ${nextSlot.pcTime})`;
+    } else {
+      const arrivalEst =
+        nextSlot.duration && nextSlot.duration > 0
+          ? ` • Volta est. ${formatMinutesHHMM(nextSlot.minutes + nextSlot.duration)} (~${nextSlot.duration} min)`
+          : dirObj && dirObj.avg_duration_min
+            ? ` • Viagem média ~${dirObj.avg_duration_min} min`
+            : "";
+      el.nextBusSubinfo.textContent = `${modeDesc ? modeDesc + " • " : ""}${dirObj ? dirObj.direction_name : ""}${arrivalEst}`;
+    }
 
     // Barra de progresso do intervalo entre anterior e próximo
     if (prevSlot && !wrapsTomorrow && nextSlot.minutes > prevSlot.minutes) {
@@ -975,17 +1051,16 @@
       el.intervalProgressWrap.classList.add("hidden");
     }
 
-    // Vizinhos (anterior e depois)
     const prevHtml = prevSlot
       ? `<span class="neighbor-item">Anterior: <strong>${prevSlot.time}</strong> (${bh.minutes - prevSlot.minutes} min atrás)</span>`
-      : `<span class="neighbor-item">Primeira saída do dia</span>`;
+      : `<span class="neighbor-item">Primeira viagem do dia</span>`;
     const afterHtml = afterSlot
       ? `<span class="neighbor-item">Depois: <strong>${afterSlot.time}</strong></span>`
-      : `<span class="neighbor-item">Última saída do dia</span>`;
+      : `<span class="neighbor-item">Última viagem do dia</span>`;
     el.nextBusNeighbors.innerHTML = `${prevHtml}${afterHtml}`;
 
-    // Card "Meu Ponto" (tempo médio de chegada no ponto marcado)
-    renderMyStopEtaCard(slots, dirObj, bh);
+    // Card "Meu Ponto" sempre usa rawSlots (offset a partir do PC1)
+    renderMyStopEtaCard(rawSlots, dirObj, bh);
 
     // Agrupar grade por hora (00h..23h)
     const groups = new Map();
@@ -1033,24 +1108,30 @@
 
   function showSelectedSlotDetails(idx) {
     if (!state.lineData || !state.activeDirectionKey) return;
-    const slots = state.lineData.schedules[state.activeDirectionKey][state.activeDay] || [];
-    const slot = slots[idx];
+    const rawSlots = state.lineData.schedules[state.activeDirectionKey][state.activeDay] || [];
+    const slot = rawSlots[idx];
     if (!slot) return;
 
     state.selectedSlotIndex = idx;
     const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
     const myStop = getActiveMyStop();
+    const isReturnLeg = Boolean(dirObj && dirObj.is_round_trip && state.tripLeg === "retorno" && dirObj.return_offset_min > 0);
     const dur = slot.duration || (dirObj ? dirObj.avg_duration_min : 0);
 
+    let mainTxt = `Saída <strong>${slot.time}</strong>`;
     let extraStr = "";
+    if (isReturnLeg) {
+      const retHHMM = formatMinutesHHMM(slot.minutes + dirObj.return_offset_min);
+      mainTxt = `Retorno est. <strong>${retHHMM}</strong> (saiu da estação às ${slot.time})`;
+    }
     if (myStop) {
       extraStr = ` • No seu ponto: <strong>${formatMinutesHHMM(slot.minutes + myStop.time_offset_min)}</strong> (+${myStop.time_offset_min} min)`;
-    } else if (dur > 0) {
-      extraStr = ` • Fim est. <strong>${formatMinutesHHMM(slot.minutes + dur)}</strong> (~${dur} min)`;
+    } else if (!isReturnLeg && dur > 0) {
+      extraStr = ` • Volta est. <strong>${formatMinutesHHMM(slot.minutes + dur)}</strong> (~${dur} min)`;
     }
 
     el.selectedSlotBanner.innerHTML = `
-      <span>Saída <strong>${slot.time}</strong>${extraStr}</span>
+      <span>${mainTxt}${extraStr}</span>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
         <button type="button" id="btn-slot-create-alarm" class="slot-alarm-mini">🔔 Alarme</button>
         <button type="button" id="btn-close-slot-banner" class="clear-btn" aria-label="Fechar">✕</button>
@@ -1078,7 +1159,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Itinerary Panel (Streets & Stops + "Meu Ponto")
+     Itinerary Panel (Streets & Stops + Ida / Retorno + "Meu Ponto")
      ------------------------------------------------------------------------ */
 
   async function renderItineraryPanel() {
@@ -1091,32 +1172,71 @@
       return;
     }
 
+    const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+    const isRoundTrip = Boolean(dirObj && dirObj.is_round_trip && dirObj.return_seq > 0);
+    const isReturnLeg = Boolean(isRoundTrip && state.tripLeg === "retorno");
+    const retSeq = isRoundTrip ? Number(dirObj.return_seq) : 0;
+    const retOffset = isRoundTrip ? Number(dirObj.return_offset_min || 0) : 0;
+
+    // Filtra paradas pelo trecho (Ida ou Retorno Centro -> Estação) em linhas radiais de PC único
+    const allStops = data.stops || [];
+    const legStops = isRoundTrip
+      ? isReturnLeg
+        ? allStops.filter((st) => st.seq >= retSeq)
+        : allStops.filter((st) => st.seq <= retSeq)
+      : allStops;
+
     const q = state.itinFilter.trim().toLowerCase();
     const myStop = getActiveMyStop();
 
     if (state.itinMode === "streets") {
-      const streets = (data.streets || []).filter((s) => !q || s.toLowerCase().includes(q));
-      if (streets.length === 0) {
+      // Deriva sequência limpa de ruas a partir das paradas do trecho ativo (Ida ou Retorno)
+      const legStreets = [];
+      let lastSt = "";
+      legStops.forEach((st) => {
+        if (st.street_name && st.street_name.toLowerCase() !== lastSt) {
+          legStreets.push({ street: st.street_name, stop: st });
+          lastSt = st.street_name.toLowerCase();
+        }
+      });
+
+      const filteredStreets = legStreets.filter((item) => !q || item.street.toLowerCase().includes(q));
+      if (filteredStreets.length === 0) {
         el.itineraryContent.innerHTML = `<div class="empty-state">Nenhuma rua encontrada para "${escapeHtml(state.itinFilter)}".</div>`;
         return;
       }
 
-      const html = streets
-        .map((street, i) => {
+      const headerBanner = isRoundTrip
+        ? `<li class="return-divider-item">${
+            isReturnLeg
+              ? `↩️ Trecho de Retorno (Centro → Estação) • saindo de ${escapeHtml(dirObj.return_stop_name)}`
+              : `➡️ Trecho de Ida até o ponto de retorno (${escapeHtml(dirObj.return_stop_name)} • ~+${retOffset} min)`
+          }</li>`
+        : "";
+
+      const html = filteredStreets
+        .map(({ street, stop: matchStop }, i) => {
           const isFirst = i === 0 && !q;
-          const isLast = i === streets.length - 1 && !q;
-          const matchStop = (data.stops || []).find((st) => st.street_name.toLowerCase() === street.toLowerCase());
+          const isLast = i === filteredStreets.length - 1 && !q;
           const isMine =
             myStop &&
-            ((matchStop && myStop.seq === matchStop.seq) ||
-              myStop.street_name.toLowerCase() === street.toLowerCase());
-          const latAttr = matchStop
-            ? `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}"`
-            : "";
-          const markAttrs = matchStop
-            ? `data-mark-stop="1" data-seq="${matchStop.seq}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-offset="${matchStop.time_offset_min}"`
-            : "";
-          const badge = isFirst ? "Ponto inicial" : isLast ? "Ponto final" : `Via ${i + 1}`;
+            (myStop.seq === matchStop.seq ||
+              (myStop.street_name.toLowerCase() === street.toLowerCase() &&
+                Math.abs(myStop.seq - matchStop.seq) <= 3));
+          const latAttr = `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}"`;
+          const markAttrs = `data-mark-stop="1" data-seq="${matchStop.seq}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-offset="${matchStop.time_offset_min}"`;
+          const relOffset = isReturnLeg ? Math.max(0, matchStop.time_offset_min - retOffset) : matchStop.time_offset_min;
+          const badge = isFirst
+            ? isReturnLeg
+              ? "Início do retorno (Centro)"
+              : "Ponto inicial"
+            : isLast
+              ? isReturnLeg
+                ? "Chegada na Estação"
+                : isRoundTrip
+                  ? "Ponto de retorno (Centro)"
+                  : "Ponto final"
+              : `Via ${i + 1}`;
           return `
             <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
               <span class="timeline-dot"></span>
@@ -1124,44 +1244,7 @@
                 <button class="timeline-btn" type="button" ${latAttr}>
                   <span>
                     <span class="timeline-title">${escapeHtml(street)}</span>
-                    <span class="timeline-sub">${badge}${matchStop ? ` • +${matchStop.time_offset_min} min da saída` : ""}</span>
-                  </span>
-                </button>
-                ${
-                  matchStop
-                    ? `<button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>`
-                    : ""
-                }
-              </div>
-            </li>
-          `;
-        })
-        .join("");
-
-      el.itineraryContent.innerHTML = `<ol class="timeline-list">${html}</ol>`;
-    } else {
-      const stops = (data.stops || []).filter(
-        (s) => !q || s.stop_name.toLowerCase().includes(q) || s.street_name.toLowerCase().includes(q)
-      );
-      if (stops.length === 0) {
-        el.itineraryContent.innerHTML = `<div class="empty-state">Nenhum ponto de parada encontrado para "${escapeHtml(state.itinFilter)}".</div>`;
-        return;
-      }
-
-      const html = stops
-        .map((st) => {
-          const isFirst = st.seq === 1;
-          const isLast = st.seq === data.stops.length;
-          const isMine = myStop && myStop.seq === st.seq;
-          const markAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(st.street_name)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
-          return `
-            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
-              <span class="timeline-dot"></span>
-              <div class="timeline-row-wrap">
-                <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}">
-                  <span>
-                    <span class="timeline-title">${escapeHtml(st.stop_name)}</span>
-                    <span class="timeline-sub">Parada #${st.seq} • +${st.time_offset_min} min da saída</span>
+                    <span class="timeline-sub">${badge} • +${relOffset} min${isReturnLeg ? " do retorno" : " da saída"}</span>
                   </span>
                 </button>
                 <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
@@ -1171,7 +1254,49 @@
         })
         .join("");
 
-      el.itineraryContent.innerHTML = `<ol class="timeline-list">${html}</ol>`;
+      el.itineraryContent.innerHTML = `<ol class="timeline-list">${headerBanner}${html}</ol>`;
+    } else {
+      const stops = legStops.filter(
+        (s) => !q || s.stop_name.toLowerCase().includes(q) || s.street_name.toLowerCase().includes(q)
+      );
+      if (stops.length === 0) {
+        el.itineraryContent.innerHTML = `<div class="empty-state">Nenhum ponto de parada encontrado para "${escapeHtml(state.itinFilter)}".</div>`;
+        return;
+      }
+
+      const headerBanner = isRoundTrip
+        ? `<li class="return-divider-item">${
+            isReturnLeg
+              ? `↩️ Paradas do Retorno (Centro → Estação) • ${stops.length} pontos`
+              : `➡️ Paradas da Ida (Estação → Centro) • ${stops.length} pontos`
+          }</li>`
+        : "";
+
+      const html = stops
+        .map((st, idx) => {
+          const isFirst = idx === 0 && !q;
+          const isLast = idx === stops.length - 1 && !q;
+          const isMine = myStop && myStop.seq === st.seq;
+          const relOffset = isReturnLeg ? Math.max(0, st.time_offset_min - retOffset) : st.time_offset_min;
+          const markAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(st.street_name)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
+          return `
+            <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
+              <span class="timeline-dot"></span>
+              <div class="timeline-row-wrap">
+                <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}">
+                  <span>
+                    <span class="timeline-title">${escapeHtml(st.stop_name)}</span>
+                    <span class="timeline-sub">Parada #${st.seq} • +${relOffset} min${isReturnLeg ? " do retorno" : " da saída"}</span>
+                  </span>
+                </button>
+                <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
+              </div>
+            </li>
+          `;
+        })
+        .join("");
+
+      el.itineraryContent.innerHTML = `<ol class="timeline-list">${headerBanner}${html}</ol>`;
     }
   }
 
@@ -1594,17 +1719,38 @@
       if (state.lineData) toggleFavorite(state.lineData.route.short_name);
     });
 
-    // Sentido / Ponto de Controle
+    // Sentido / Modalidade (Paradora, Direta, PC1/PC2)
     el.directionTabs.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-dir-key]");
       if (!btn) return;
       state.activeDirectionKey = btn.dataset.dirKey;
+      state.tripLeg = "ida";
       state.selectedSlotIndex = null;
+      // Se o dia ativo não tem partidas nessa modalidade (ex.: Direta só roda em Dia Útil), alterna para o primeiro dia com partidas
+      const sched = (state.lineData && state.lineData.schedules[state.activeDirectionKey]) || {};
+      if ((sched[state.activeDay] || []).length === 0) {
+        if ((sched.util || []).length > 0) state.activeDay = "util";
+        else if ((sched.sabado || []).length > 0) state.activeDay = "sabado";
+        else if ((sched.domingo || []).length > 0) state.activeDay = "domingo";
+      }
       renderLineHeader();
       if (state.activeTab === "schedule") renderSchedulePanel(false);
       else if (state.activeTab === "itinerary") renderItineraryPanel();
       else if (state.activeTab === "map") renderMapPanel();
     });
+
+    // Alternador Ida vs Retorno (Centro -> Estação) em linhas radiais de PC único
+    if (el.tripLegSwitcher) {
+      el.tripLegSwitcher.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-leg]");
+        if (!btn) return;
+        state.tripLeg = btn.dataset.leg === "retorno" ? "retorno" : "ida";
+        state.selectedSlotIndex = null;
+        renderLineHeader();
+        if (state.activeTab === "schedule") renderSchedulePanel(false);
+        else if (state.activeTab === "itinerary") renderItineraryPanel();
+      });
+    }
 
     // Abas principais (Horários | Itinerário | Google Maps)
     document.querySelectorAll(".main-tab").forEach((btn) => {

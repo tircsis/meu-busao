@@ -2194,6 +2194,106 @@ body.has-web-ad .app-shell {
   white-space: nowrap;
 }
 
+/* Badges explícitos de Modalidade (Direta / Semi-Expressa / Paradora / Madrugão) */
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 4px;
+}
+
+.mode-pill.mode-direta {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #F59E0B;
+}
+
+.mode-pill.mode-semi_expressa {
+  background: #E0F2FE;
+  color: #0369A1;
+  border: 1px solid #38BDF8;
+}
+
+.mode-pill.mode-paradora {
+  background: #E8F1F8;
+  color: #0B3D60;
+  border: 1px solid #BDD4E7;
+}
+
+.mode-pill.mode-madrugao {
+  background: #1E293B;
+  color: #F8FAFC;
+  border: 1px solid #334155;
+}
+
+.mode-pill.mode-variante {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+/* Alternador Ida vs Retorno (Centro -> Estação) */
+.trip-leg-switcher {
+  margin-top: 10px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #EEF4F9;
+  border: 1px solid #C6DDF0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.leg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-weight: 700;
+  padding: 8px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.leg-btn.active {
+  background: var(--brand-navy);
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(11, 61, 96, 0.22);
+}
+
+.mode-alert-strip {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.return-divider-item {
+  list-style: none;
+  margin: 4px 0 14px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
+  color: #9A3412;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 @media (max-width: 390px) {
   .main-tab {
     font-size: 0.76rem;

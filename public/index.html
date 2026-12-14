@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="theme-color" content="#0B3D60" />
   <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, itinerário completo e trajeto no Google Maps das linhas da SUMOB/BHTrans em Belo Horizonte." />
   <title>Meu Busão — Horários e Itinerários BH (SUMOB/BHTrans)</title>
@@ -177,10 +178,16 @@
           <!-- Arte pequena do ônibus real da linha (MOVE verde-amarelo / Alimentadora cinza e azul escuro / Suplementar) -->
           <div id="bus-fleet-strip" class="bus-fleet-strip hidden" aria-label="Modelo do ônibus da linha"></div>
 
-          <!-- Seletor de Sentido / Ponto de Controle (PC) -->
+          <!-- Seletor de Sentido / Modalidade (Paradora, Direta, Semi-Expressa, Retorno PC2) -->
           <div class="direction-picker-wrap">
-            <label for="direction-select" class="picker-label">Sentido / Ponto de Controle</label>
+            <label for="direction-select" class="picker-label">Sentido / Modalidade (Paradora, Direta, PC)</label>
             <div id="direction-tabs" class="direction-tabs"></div>
+          </div>
+
+          <!-- Alternador Ida vs Retorno (Centro -> Estação) para linhas radiais de PC único -->
+          <div id="trip-leg-switcher" class="trip-leg-switcher hidden" role="tablist" aria-label="Trecho da viagem (Ida ou Retorno)">
+            <button class="leg-btn active" data-leg="ida" type="button">➡️ Ida (Saindo da Estação)</button>
+            <button class="leg-btn" data-leg="retorno" type="button">↩️ Retorno (Centro → Estação)</button>
           </div>
         </div>
 
@@ -335,7 +342,7 @@
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
         <span aria-hidden="true"> • </span>
-        <a id="footer-apk-link" href="./download/MeuBusao-v1.2.0-release.apk" download="MeuBusao-v1.2.0-release.apk">Baixar App Android (.apk)</a>
+        <a id="footer-apk-link" href="./download/MeuBusao-v1.3.0-release.apk" download="MeuBusao-v1.3.0-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
   </div>
