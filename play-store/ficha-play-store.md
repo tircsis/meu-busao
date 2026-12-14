@@ -1,7 +1,7 @@
 # Guia de Publicação — Google Play Console (Meu Busão)
 
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
-- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.4.1-release.aab` (Android App Bundle assinado, `versionCode 7`, `versionName 1.4.1`, `targetSdk 36`, `minSdk 24`).
+- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.4.2-release.aab` (Android App Bundle assinado, `versionCode 8`, `versionName 1.4.2`, `targetSdk 36`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
 - **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (Alias: `meubusao`, Senha padrão: `MeuBusaoBH2026`). *Ative o Play App Signing ao criar o app no Console.*
 

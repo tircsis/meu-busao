@@ -140,6 +140,15 @@
 
       <!-- VISÃO 2: DETALHE DA LINHA (HORÁRIOS, ITINERÁRIO, GOOGLE MAPS) -->
       <section id="view-line" class="view-section hidden">
+        <!-- Barra rápida de linhas fixadas na tela principal (aparece quando o usuário marca 1+ linhas) -->
+        <div id="startup-lines-bar" class="startup-lines-bar hidden" aria-label="Linhas na tela principal">
+          <span class="startup-bar-label">📌 Início:</span>
+          <div id="startup-lines-chips" class="startup-lines-chips"></div>
+          <button id="btn-manage-startup-bar" class="startup-bar-manage-btn" type="button" title="Escolher linhas que abrem na tela principal" aria-label="Gerenciar linhas na tela principal">
+            + Linhas
+          </button>
+        </div>
+
         <!-- Topo da linha selecionada -->
         <div class="line-header-card">
           <div class="line-header-top">
@@ -167,6 +176,18 @@
             </div>
           </div>
 
+          <!-- Pergunta rápida ao favoritar: abrir direto na tela principal ou marcar outras -->
+          <div id="fav-startup-prompt" class="fav-startup-prompt hidden" role="status">
+            <div class="fav-startup-prompt-text" id="fav-startup-prompt-text">
+              ★ Linha salva nos favoritos! Deseja abrir esta linha direto na tela principal?
+            </div>
+            <div class="fav-startup-prompt-actions">
+              <button id="btn-prompt-pin-startup" class="btn-primary-xs" type="button">📌 Sim, abrir ao iniciar</button>
+              <button id="btn-prompt-pick-startup" class="btn-ghost-xs" type="button">Escolher outras</button>
+              <button id="btn-prompt-close-startup" class="btn-close-xs" type="button" aria-label="Fechar aviso">✕</button>
+            </div>
+          </div>
+
           <div class="line-identity">
             <span id="detail-line-badge" class="line-code-badge">---</span>
             <div class="line-identity-text">
@@ -178,10 +199,16 @@
           <!-- Arte pequena do ônibus real da linha (MOVE verde-amarelo / Alimentadora cinza e azul escuro / Suplementar) -->
           <div id="bus-fleet-strip" class="bus-fleet-strip hidden" aria-label="Modelo do ônibus da linha"></div>
 
-          <!-- Seletor de Sentido / Modalidade (Paradora, Direta, Semi-Expressa, Retorno PC2) -->
+          <!-- Menu de opções de Sentido / Modalidade (Paradora, Direta, Semi-Expressa, PC) mantendo formato visual dos cartões -->
           <div class="direction-picker-wrap">
-            <label for="direction-select" class="picker-label">Sentido / Modalidade (Paradora, Direta, PC)</label>
-            <div id="direction-tabs" class="direction-tabs"></div>
+            <div class="picker-label-row">
+              <span class="picker-label">Sentido / Modalidade</span>
+              <span id="direction-count-hint" class="picker-count-hint hidden"></span>
+            </div>
+            <div id="direction-dropdown" class="direction-dropdown">
+              <button id="direction-dropdown-trigger" class="dir-dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+              <div id="direction-tabs" class="direction-dropdown-menu hidden" role="listbox" aria-label="Escolher sentido ou modalidade"></div>
+            </div>
           </div>
 
           <!-- Alternador Ida vs Retorno (Centro -> Estação) para linhas radiais de PC único -->
@@ -342,7 +369,7 @@
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
         <span aria-hidden="true"> • </span>
-        <a id="footer-apk-link" href="./download/MeuBusao-v1.4.1-release.apk" download="MeuBusao-v1.4.1-release.apk">Baixar App Android (.apk)</a>
+        <a id="footer-apk-link" href="./download/MeuBusao-v1.4.2-release.apk" download="MeuBusao-v1.4.2-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
   </div>
@@ -453,6 +480,16 @@
         </div>
 
         <div class="settings-block">
+          <h3>📌 Tela principal (abrir linha direto)</h3>
+          <p class="settings-desc" id="settings-startup-summary">
+            Escolha uma ou mais linhas para abrir automaticamente ao iniciar o Meu Busão.
+          </p>
+          <div class="settings-row">
+            <button id="btn-open-startup-manager" class="btn-secondary" type="button">Escolher linhas iniciais</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
           <h3>Base oficial SUMOB / BHTrans</h3>
           <p class="settings-meta" id="settings-feed-info">Carregando informações da base...</p>
           <div class="settings-row">
@@ -479,6 +516,35 @@
             <input id="gmaps-key-input" type="password" class="text-input" placeholder="AIzaSy..." autocomplete="off" />
             <button id="btn-save-gmaps-key" class="btn-secondary" type="button">Salvar</button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LINHAS QUE ABREM NA TELA PRINCIPAL -->
+  <div id="startup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="startup-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="startup-modal-title">📌 Abrir na Tela Principal</h2>
+        <button id="btn-close-startup-modal" class="icon-btn-dark" type="button" aria-label="Fechar seleção de linhas iniciais">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-desc" style="margin-bottom:0;">
+          Marque a linha (ou linhas) que você pega todo dia. A primeira da lista abrirá automaticamente ao iniciar o app, e as demais ficam em 1 toque no topo.
+        </p>
+
+        <div class="startup-search-wrap">
+          <input id="startup-search-input" type="search" class="text-input" placeholder="Adicionar outra linha (ex: 51, 326, Savassi)..." autocomplete="off" />
+          <div id="startup-search-results" class="startup-search-results hidden"></div>
+        </div>
+
+        <div id="startup-candidates-list" class="startup-candidates-list"></div>
+
+        <div class="settings-row" style="justify-content:flex-end;">
+          <button id="btn-clear-startup-lines" class="btn-ghost" type="button">Abrir lista geral</button>
+          <button id="btn-done-startup-modal" class="btn-primary-sm" type="button">Concluir</button>
         </div>
       </div>
     </div>

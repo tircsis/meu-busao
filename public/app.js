@@ -6,6 +6,7 @@
   "use strict";
 
   const STORAGE_FAVS = "meubusao_favorites_v1";
+  const STORAGE_STARTUP_LINES = "meubusao_startup_lines_v1";
   const STORAGE_RECENT = "meubusao_recent_v1";
   const STORAGE_GMAPS_KEY = "meubusao_gmaps_key_v1";
   const STORAGE_MY_STOPS = "meubusao_my_stops_v1";
@@ -16,6 +17,7 @@
     category: "all",
     searchQuery: "",
     favorites: loadJSON(STORAGE_FAVS, []),
+    startupLines: loadJSON(STORAGE_STARTUP_LINES, []),
     recent: loadJSON(STORAGE_RECENT, []),
     myStops: loadJSON(STORAGE_MY_STOPS, {}), // direction_key -> { stop_name, street_name, seq, lat, lon, time_offset_min }
     alarms: loadJSON(STORAGE_ALARMS, []),
@@ -25,6 +27,7 @@
     activeTab: "schedule", // 'schedule' | 'itinerary' | 'map'
     activeDay: null, // 'util' | 'sabado' | 'domingo'
     activeDirectionKey: null,
+    directionMenuOpen: false,
     tripLeg: "ida", // 'ida' | 'retorno' (para linhas radiais de PC único)
     selectedSlotIndex: null,
 
@@ -83,6 +86,15 @@
     feedBadgeInline: $("feed-badge-inline"),
     linesList: $("lines-list"),
 
+    startupLinesBar: $("startup-lines-bar"),
+    startupLinesChips: $("startup-lines-chips"),
+    btnManageStartupBar: $("btn-manage-startup-bar"),
+    favStartupPrompt: $("fav-startup-prompt"),
+    favStartupPromptText: $("fav-startup-prompt-text"),
+    btnPromptPinStartup: $("btn-prompt-pin-startup"),
+    btnPromptPickStartup: $("btn-prompt-pick-startup"),
+    btnPromptCloseStartup: $("btn-prompt-close-startup"),
+
     btnBackList: $("btn-back-list"),
     btnAlarmLine: $("btn-alarm-line"),
     btnFavorite: $("btn-favorite"),
@@ -91,8 +103,21 @@
     detailLineName: $("detail-line-name"),
     detailLineMeta: $("detail-line-meta"),
     busFleetStrip: $("bus-fleet-strip"),
+    directionDropdown: $("direction-dropdown"),
+    directionDropdownTrigger: $("direction-dropdown-trigger"),
+    directionCountHint: $("direction-count-hint"),
     directionTabs: $("direction-tabs"),
     tripLegSwitcher: $("trip-leg-switcher"),
+
+    settingsStartupSummary: $("settings-startup-summary"),
+    btnOpenStartupManager: $("btn-open-startup-manager"),
+    startupModal: $("startup-modal"),
+    btnCloseStartupModal: $("btn-close-startup-modal"),
+    startupSearchInput: $("startup-search-input"),
+    startupSearchResults: $("startup-search-results"),
+    startupCandidatesList: $("startup-candidates-list"),
+    btnClearStartupLines: $("btn-clear-startup-lines"),
+    btnDoneStartupModal: $("btn-done-startup-modal"),
 
     panelSchedule: $("panel-schedule"),
     panelItinerary: $("panel-itinerary"),
@@ -376,19 +401,27 @@
     state.currentView = "line";
     state.activeTab = "schedule";
     state.tripLeg = "ida";
+    state.directionMenuOpen = false;
     state.selectedSlotIndex = null;
     state.itinFilter = "";
     el.itinFilterInput.value = "";
     el.searchDropdown.classList.add("hidden");
+    hideFavStartupPrompt();
 
     el.viewBrowser.classList.add("hidden");
     el.viewLine.classList.remove("hidden");
+    renderStartupLinesBar(code);
     window.scrollTo({ top: 0, behavior: "instant" });
 
     el.detailLineBadge.textContent = code;
     el.detailLineName.textContent = "Carregando quadro de horários...";
     el.detailLineMeta.innerHTML = "";
+    if (el.directionDropdownTrigger) {
+      el.directionDropdownTrigger.innerHTML = "";
+      el.directionDropdownTrigger.setAttribute("aria-expanded", "false");
+    }
     el.directionTabs.innerHTML = "";
+    el.directionTabs.classList.add("hidden");
     el.scheduleGrid.innerHTML = `<div class="loading-box">Buscando horários oficiais da SUMOB/BHTrans...</div>`;
 
     if (pushHistory) {
@@ -500,16 +533,208 @@
     saveJSON(STORAGE_RECENT, state.recent);
   }
 
+  function saveStartupLines() {
+    // Remove duplicatas mantendo ordem
+    const seen = new Set();
+    state.startupLines = state.startupLines.filter((c) => {
+      const code = String(c || "").trim();
+      if (!code || seen.has(code)) return false;
+      seen.add(code);
+      return true;
+    });
+    saveJSON(STORAGE_STARTUP_LINES, state.startupLines);
+    renderStartupLinesBar();
+    updateSettingsStartupSummary();
+  }
+
+  function pinStartupLine(shortName, makePrimary = false) {
+    const code = String(shortName || "").trim();
+    if (!code) return;
+    if (!state.favorites.includes(code)) {
+      state.favorites.unshift(code);
+      saveJSON(STORAGE_FAVS, state.favorites);
+      updateFavoriteButton();
+      renderQuickAccess();
+    }
+    if (makePrimary) {
+      state.startupLines = [code, ...state.startupLines.filter((c) => c !== code)];
+    } else if (!state.startupLines.includes(code)) {
+      state.startupLines.push(code);
+    }
+    saveStartupLines();
+  }
+
+  function unpinStartupLine(shortName) {
+    const code = String(shortName || "").trim();
+    state.startupLines = state.startupLines.filter((c) => c !== code);
+    saveStartupLines();
+  }
+
+  function renderStartupLinesBar(forcedActiveCode) {
+    if (!el.startupLinesBar || !el.startupLinesChips) return;
+    if (!state.startupLines.length) {
+      el.startupLinesBar.classList.add("hidden");
+      return;
+    }
+    const activeCode =
+      forcedActiveCode || (state.lineData && state.lineData.route && state.lineData.route.short_name) || "";
+    el.startupLinesBar.classList.remove("hidden");
+    el.startupLinesChips.innerHTML = state.startupLines
+      .map((code) => {
+        const isAct = code === activeCode;
+        return `<button class="startup-line-chip ${isAct ? "active" : ""}" type="button" data-startup-open="${escapeHtml(code)}">${escapeHtml(code)}</button>`;
+      })
+      .join("");
+  }
+
+  function showFavStartupPrompt(shortName) {
+    if (!el.favStartupPrompt || !el.favStartupPromptText) return;
+    const alreadyPinned = state.startupLines.includes(shortName);
+    if (alreadyPinned) {
+      el.favStartupPromptText.textContent = `★ Linha ${shortName} já está marcada para abrir na tela principal!`;
+      if (el.btnPromptPinStartup) el.btnPromptPinStartup.classList.add("hidden");
+    } else {
+      el.favStartupPromptText.textContent = `★ Linha ${shortName} favoritada! Deseja abrir esta linha direto na tela principal ao iniciar o app?`;
+      if (el.btnPromptPinStartup) {
+        el.btnPromptPinStartup.classList.remove("hidden");
+        el.btnPromptPinStartup.dataset.code = shortName;
+      }
+    }
+    el.favStartupPrompt.classList.remove("hidden");
+  }
+
+  function hideFavStartupPrompt() {
+    if (el.favStartupPrompt) el.favStartupPrompt.classList.add("hidden");
+  }
+
+  function updateSettingsStartupSummary() {
+    if (!el.settingsStartupSummary) return;
+    if (!state.startupLines.length) {
+      el.settingsStartupSummary.textContent =
+        "Nenhuma linha fixada. O app abrirá na lista geral de linhas.";
+      return;
+    }
+    const primary = state.startupLines[0];
+    const others = state.startupLines.slice(1);
+    el.settingsStartupSummary.innerHTML = others.length
+      ? `Abre direto na linha <strong>${escapeHtml(primary)}</strong> (e acesso rápido para <strong>${others.map(escapeHtml).join(", ")}</strong>).`
+      : `Abre automaticamente direto na linha <strong>${escapeHtml(primary)}</strong> ao iniciar o app.`;
+  }
+
+  function openStartupModal() {
+    if (!el.startupModal) return;
+    closeSettingsModal();
+    if (el.startupSearchInput) el.startupSearchInput.value = "";
+    if (el.startupSearchResults) el.startupSearchResults.classList.add("hidden");
+    renderStartupModalList();
+    el.startupModal.classList.remove("hidden");
+  }
+
+  function closeStartupModal() {
+    if (el.startupModal) el.startupModal.classList.add("hidden");
+  }
+
+  function renderStartupModalList() {
+    if (!el.startupCandidatesList) return;
+    const byCode = new Map(state.allLines.map((l) => [l.short_name, l]));
+    const codes = [];
+    const seen = new Set();
+
+    const addCode = (c) => {
+      if (c && !seen.has(c)) {
+        seen.add(c);
+        codes.push(c);
+      }
+    };
+
+    // 1. Linhas já fixadas (na ordem exata)
+    state.startupLines.forEach(addCode);
+    // 2. Linha aberta atualmente
+    if (state.lineData && state.lineData.route) addCode(state.lineData.route.short_name);
+    // 3. Demais favoritas
+    state.favorites.forEach(addCode);
+
+    if (!codes.length) {
+      el.startupCandidatesList.innerHTML = `<div class="empty-state" style="padding:14px;">Use a busca acima para adicionar a linha que você costuma pegar.</div>`;
+      return;
+    }
+
+    el.startupCandidatesList.innerHTML = codes
+      .map((code) => {
+        const line = byCode.get(code);
+        const name = line ? line.long_name : `Linha ${code}`;
+        const pinIdx = state.startupLines.indexOf(code);
+        const isPinned = pinIdx >= 0;
+        const isPrimary = pinIdx === 0;
+        const rightHtml = isPrimary
+          ? `<span class="startup-primary-badge">Abre 1ª</span>`
+          : isPinned
+            ? `<button class="startup-primary-btn" type="button" data-startup-primary="${escapeHtml(code)}">Definir 1ª</button>`
+            : "";
+
+        return `
+          <div class="startup-candidate-row ${isPinned ? "is-pinned" : ""}">
+            <input class="startup-candidate-check" type="checkbox" ${isPinned ? "checked" : ""} data-startup-toggle="${escapeHtml(code)}" aria-label="Marcar linha ${escapeHtml(code)} para tela principal" />
+            <div class="startup-candidate-info" data-startup-toggle="${escapeHtml(code)}">
+              <span class="startup-candidate-title">${escapeHtml(code)} — ${escapeHtml(name)}</span>
+              <span class="startup-candidate-sub">${isPrimary ? "Abre automaticamente ao iniciar o app" : isPinned ? "Fixada no topo em 1 toque" : "Toque para fixar na tela principal"}</span>
+            </div>
+            ${rightHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderStartupSearchResults(query) {
+    if (!el.startupSearchResults) return;
+    const q = normalizeText(query);
+    if (!q) {
+      el.startupSearchResults.classList.add("hidden");
+      return;
+    }
+    const matches = state.allLines
+      .filter((l) => normalizeText(`${l.short_name} ${l.long_name}`).includes(q))
+      .slice(0, 8);
+    if (!matches.length) {
+      el.startupSearchResults.innerHTML = `<div style="padding:10px;font-size:0.78rem;color:#64748B;">Nenhuma linha encontrada para "${escapeHtml(query)}".</div>`;
+      el.startupSearchResults.classList.remove("hidden");
+      return;
+    }
+    el.startupSearchResults.innerHTML = matches
+      .map((l) => {
+        const pinned = state.startupLines.includes(l.short_name);
+        return `
+          <button class="startup-search-item" type="button" data-startup-add="${escapeHtml(l.short_name)}">
+            <span class="startup-search-code">${escapeHtml(l.short_name)}</span>
+            <span class="startup-search-name">${escapeHtml(l.long_name)}</span>
+            <span style="font-size:0.72rem;font-weight:800;color:#0F5C91;">${pinned ? "✓ Fixada" : "+ Fixar"}</span>
+          </button>
+        `;
+      })
+      .join("");
+    el.startupSearchResults.classList.remove("hidden");
+  }
+
   function toggleFavorite(shortName) {
     const idx = state.favorites.indexOf(shortName);
+    let added = false;
     if (idx >= 0) {
       state.favorites.splice(idx, 1);
+      if (state.startupLines.includes(shortName)) {
+        unpinStartupLine(shortName);
+      }
+      hideFavStartupPrompt();
     } else {
       state.favorites.unshift(shortName);
+      added = true;
     }
     saveJSON(STORAGE_FAVS, state.favorites);
     updateFavoriteButton();
     renderQuickAccess();
+    if (added) {
+      showFavStartupPrompt(shortName);
+    }
   }
 
   function updateFavoriteButton() {
@@ -722,9 +947,6 @@
     if (route.fare !== null && route.fare !== undefined) {
       pills.push(`<span class="meta-chip fare">${formatFare(route.fare)}</span>`);
     }
-    if (activeDir && activeDir.avg_duration_min > 0) {
-      pills.push(`<span class="meta-chip">~${activeDir.avg_duration_min} min de viagem</span>`);
-    }
     el.detailLineMeta.innerHTML = pills.join("");
 
     // Renderiza a arte pequena do ônibus real da linha (MOVE / Alimentadora cinza e azul / Suplementar)
@@ -741,29 +963,74 @@
     }
 
     updateFavoriteButton();
+    renderStartupLinesBar(route.short_name);
 
     const showModePill = directions.length > 1 || (activeDir && activeDir.service_mode !== "paradora");
-    el.directionTabs.innerHTML = directions
-      .map((d) => {
-        const isActive = d.direction_key === state.activeDirectionKey;
-        const mode = d.service_mode || "paradora";
-        const modeLbl = d.mode_label || "Principal";
-        const dur = d.avg_duration_min ? `~${d.avg_duration_min} min` : "";
-        const stopsTxt = d.stops_count ? `${d.stops_count} paradas` : "";
-        const hasMyStop = Boolean(state.myStops[d.direction_key]);
-        const sub = [stopsTxt, dur, hasMyStop ? "📍 Meu Ponto" : ""].filter(Boolean).join(" • ");
-        const pillHtml = showModePill
-          ? `<span class="mode-pill mode-${escapeHtml(mode)}">${modeIconPrefix(mode)}${escapeHtml(modeLbl)}</span>`
-          : "";
-        return `
-          <button class="dir-tab-btn ${isActive ? "active" : ""}" type="button" data-dir-key="${escapeHtml(d.direction_key)}">
-            ${pillHtml}
-            <span class="dir-tab-title">${escapeHtml(d.direction_name)}</span>
-            ${sub ? `<span class="dir-tab-sub">${escapeHtml(sub)}</span>` : ""}
-          </button>
-        `;
-      })
-      .join("");
+    const hasMultipleDirs = directions.length > 1;
+    const renderDirInner = (d) => {
+      const mode = d.service_mode || "paradora";
+      const modeLbl = d.mode_label || "Principal";
+      const dur = d.avg_duration_min ? `~${d.avg_duration_min} min` : "";
+      const stopsTxt = d.stops_count ? `${d.stops_count} paradas` : "";
+      const hasMyStop = Boolean(state.myStops[d.direction_key]);
+      const sub = [stopsTxt, dur, hasMyStop ? "📍 Meu Ponto" : ""].filter(Boolean).join(" • ");
+      const pillHtml = showModePill
+        ? `<span class="mode-pill mode-${escapeHtml(mode)}">${modeIconPrefix(mode)}${escapeHtml(modeLbl)}</span>`
+        : "";
+      return `
+        ${pillHtml}
+        <span class="dir-tab-title">${escapeHtml(d.direction_name)}</span>
+        ${sub ? `<span class="dir-tab-sub">${escapeHtml(sub)}</span>` : ""}
+      `;
+    };
+
+    if (el.directionCountHint) {
+      if (hasMultipleDirs) {
+        el.directionCountHint.textContent = `${directions.length} opções`;
+        el.directionCountHint.classList.remove("hidden");
+      } else {
+        el.directionCountHint.classList.add("hidden");
+      }
+    }
+
+    if (el.directionDropdownTrigger && activeDir) {
+      const isOpen = hasMultipleDirs && state.directionMenuOpen;
+      el.directionDropdownTrigger.classList.toggle("is-single", !hasMultipleDirs);
+      el.directionDropdownTrigger.setAttribute("aria-expanded", String(isOpen));
+      el.directionDropdownTrigger.innerHTML = `
+        <div class="dir-dropdown-trigger-main">
+          ${renderDirInner(activeDir)}
+        </div>
+        ${
+          hasMultipleDirs
+            ? `<span class="dir-dropdown-chevron">
+                 <span>${isOpen ? "Fechar" : "Trocar"}</span>
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+               </span>`
+            : ""
+        }
+      `;
+    }
+
+    if (hasMultipleDirs) {
+      el.directionTabs.innerHTML = directions
+        .map((d) => {
+          const isActive = d.direction_key === state.activeDirectionKey;
+          return `
+            <button class="dir-tab-btn ${isActive ? "active" : ""}" role="option" aria-selected="${String(isActive)}" type="button" data-dir-key="${escapeHtml(d.direction_key)}">
+              <div class="dir-option-body">
+                ${renderDirInner(d)}
+              </div>
+              ${isActive ? `<span class="dir-option-check">✓</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+      el.directionTabs.classList.toggle("hidden", !state.directionMenuOpen);
+    } else {
+      el.directionTabs.innerHTML = "";
+      el.directionTabs.classList.add("hidden");
+    }
 
     // Alternador Ida vs Retorno (Centro -> Estação) para linhas radiais de PC único
     if (el.tripLegSwitcher) {
@@ -1589,6 +1856,7 @@
 
   function openSettingsModal() {
     updateSettingsModalMeta();
+    updateSettingsStartupSummary();
     syncBillingFromNative();
     const bh = getBHNow();
     el.simTimeInput.value = bh.hhmm;
@@ -1686,10 +1954,14 @@
       el.searchInput.focus();
     });
 
-    // Clique fora fecha dropdown
+    // Clique fora fecha dropdown de busca e menu de sentido/modalidade
     document.addEventListener("click", (e) => {
       if (!e.target.closest(".search-bar-wrap")) {
         el.searchDropdown.classList.add("hidden");
+      }
+      if (state.directionMenuOpen && !e.target.closest("#direction-dropdown")) {
+        state.directionMenuOpen = false;
+        renderLineHeader();
       }
     });
 
@@ -1728,11 +2000,117 @@
       if (state.lineData) toggleFavorite(state.lineData.route.short_name);
     });
 
-    // Sentido / Modalidade (Paradora, Direta, PC1/PC2)
+    // Prompt rápido ao favoritar: fixar na tela principal ou escolher outras linhas
+    if (el.btnPromptPinStartup) {
+      el.btnPromptPinStartup.addEventListener("click", () => {
+        const code = el.btnPromptPinStartup.dataset.code || (state.lineData && state.lineData.route.short_name);
+        if (code) {
+          pinStartupLine(code, true);
+          el.favStartupPromptText.textContent = `📌 Pronto! A linha ${code} agora abre direto na tela principal ao iniciar o app.`;
+          el.btnPromptPinStartup.classList.add("hidden");
+        }
+      });
+    }
+    if (el.btnPromptPickStartup) {
+      el.btnPromptPickStartup.addEventListener("click", () => {
+        hideFavStartupPrompt();
+        openStartupModal();
+      });
+    }
+    if (el.btnPromptCloseStartup) {
+      el.btnPromptCloseStartup.addEventListener("click", hideFavStartupPrompt);
+    }
+
+    // Barra rápida de linhas fixadas no topo da tela da linha
+    if (el.startupLinesChips) {
+      el.startupLinesChips.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-startup-open]");
+        if (!btn) return;
+        const code = btn.dataset.startupOpen;
+        if (!state.lineData || state.lineData.route.short_name !== code) {
+          openLine(code);
+        }
+      });
+    }
+    if (el.btnManageStartupBar) {
+      el.btnManageStartupBar.addEventListener("click", openStartupModal);
+    }
+    if (el.btnOpenStartupManager) {
+      el.btnOpenStartupManager.addEventListener("click", openStartupModal);
+    }
+
+    // Modal "Abrir na Tela Principal"
+    if (el.btnCloseStartupModal) {
+      el.btnCloseStartupModal.addEventListener("click", closeStartupModal);
+    }
+    if (el.btnDoneStartupModal) {
+      el.btnDoneStartupModal.addEventListener("click", closeStartupModal);
+    }
+    if (el.startupModal) {
+      el.startupModal.addEventListener("click", (e) => {
+        if (e.target === el.startupModal) closeStartupModal();
+      });
+    }
+    if (el.btnClearStartupLines) {
+      el.btnClearStartupLines.addEventListener("click", () => {
+        state.startupLines = [];
+        saveStartupLines();
+        renderStartupModalList();
+      });
+    }
+    if (el.startupSearchInput) {
+      el.startupSearchInput.addEventListener("input", (e) => {
+        renderStartupSearchResults(e.target.value);
+      });
+    }
+    if (el.startupSearchResults) {
+      el.startupSearchResults.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-startup-add]");
+        if (!btn) return;
+        const code = btn.dataset.startupAdd;
+        pinStartupLine(code, state.startupLines.length === 0);
+        if (el.startupSearchInput) el.startupSearchInput.value = "";
+        el.startupSearchResults.classList.add("hidden");
+        renderStartupModalList();
+      });
+    }
+    if (el.startupCandidatesList) {
+      el.startupCandidatesList.addEventListener("click", (e) => {
+        const primaryBtn = e.target.closest("[data-startup-primary]");
+        if (primaryBtn) {
+          pinStartupLine(primaryBtn.dataset.startupPrimary, true);
+          renderStartupModalList();
+          return;
+        }
+        const toggleEl = e.target.closest("[data-startup-toggle]");
+        if (!toggleEl) return;
+        const code = toggleEl.dataset.startupToggle;
+        if (state.startupLines.includes(code)) {
+          unpinStartupLine(code);
+        } else {
+          pinStartupLine(code, state.startupLines.length === 0);
+        }
+        renderStartupModalList();
+      });
+    }
+
+    // Menu dropdown de Sentido / Modalidade (Paradora, Direta, PC1/PC2)
+    if (el.directionDropdownTrigger) {
+      el.directionDropdownTrigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const dirs = (state.lineData && state.lineData.directions) || [];
+        if (dirs.length <= 1) return;
+        state.directionMenuOpen = !state.directionMenuOpen;
+        renderLineHeader();
+      });
+    }
+
     el.directionTabs.addEventListener("click", (e) => {
+      e.stopPropagation();
       const btn = e.target.closest("[data-dir-key]");
       if (!btn) return;
       state.activeDirectionKey = btn.dataset.dirKey;
+      state.directionMenuOpen = false;
       state.tripLeg = "ida";
       state.selectedSlotIndex = null;
       // Se o dia ativo não tem partidas nessa modalidade (ex.: Direta só roda em Dia Útil), alterna para o primeiro dia com partidas
@@ -2455,11 +2833,14 @@
     setInterval(checkWebAlarmsTick, 10000);
     await Promise.all([fetchStatus(), fetchAllLines()]);
 
-    // Se abriu com ?linha=5102 na URL (ou via clique na notificação push do Android!), abre direto!
+    // Se abriu com ?linha=51 na URL (ou via clique na notificação push do Android!), abre direto!
+    // Caso contrário, se o usuário fixou linha(s) para a tela principal, abre direto a 1ª linha marcada!
     const params = new URLSearchParams(window.location.search);
     const initialLine = params.get("linha");
     if (initialLine) {
       openLine(initialLine, false);
+    } else if (state.startupLines && state.startupLines.length > 0) {
+      openLine(state.startupLines[0], false);
     }
   }
 
