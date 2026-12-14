@@ -63,6 +63,7 @@ public class BillingManager implements PurchasesUpdatedListener {
                     .enableOneTimeProducts()
                     .build()
             )
+            .enableAutoServiceReconnection()
             .build();
     }
 
@@ -129,7 +130,9 @@ public class BillingManager implements PurchasesUpdatedListener {
             .setProductList(Collections.singletonList(product))
             .build();
 
-        billingClient.queryProductDetailsAsync(params, (billingResult, productDetailsList) -> {
+        billingClient.queryProductDetailsAsync(params, (billingResult, queryProductDetailsResult) -> {
+            List<ProductDetails> productDetailsList =
+                queryProductDetailsResult != null ? queryProductDetailsResult.getProductDetailsList() : null;
             if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK
                 && productDetailsList != null
                 && !productDetailsList.isEmpty()) {
