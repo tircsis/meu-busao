@@ -31,6 +31,8 @@ import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.MobileAds;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -48,8 +50,11 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_POST_NOTIFICATIONS = 2026;
 
     private WebView webView;
+    private View adDividerView;
     private FrameLayout adContainerView;
     private AdView adView;
+    private BillingManager billingManager;
+    private boolean mobileAdsInitialized = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -72,7 +77,10 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         webView = findViewById(R.id.webview);
+        adDividerView = findViewById(R.id.ad_banner_divider);
         adContainerView = findViewById(R.id.ad_banner_container);
+
+        billingManager = new BillingManager(this, this::handleBillingStateChanged);
 
         configureWebView();
 
@@ -94,10 +102,13 @@ public class MainActivity extends AppCompatActivity {
             webView.loadUrl(buildStartUrl(getIntent()));
         }
 
-        // Inicializa o Google Mobile Ads SDK (AdMob) em segundo plano e carrega o Banner no rodapé
-        new Thread(() -> MobileAds.initialize(this, initializationStatus ->
-            runOnUiThread(this::loadAdaptiveFooterBanner)
-        )).start();
+        billingManager.startConnection();
+
+        if (billingManager.isAdFree()) {
+            hideAndDestroyAds();
+        } else {
+            initMobileAdsIfNeeded();
+        }
     }
 
     @Override
@@ -154,10 +165,12 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.3");
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.4");
 
         // Ponte nativa para agendar alarmes + push notifications com sinal sonoro
         webView.addJavascriptInterface(new BusAlarmBridge(), "MeuBusaoAlarm");
+        // Ponte nativa para compra única "Versão Sem Anúncios" via Google Play Billing
+        webView.addJavascriptInterface(new BillingBridge(), "MeuBusaoBilling");
 
         webView.setWebViewClient(new LocalAssetsWebViewClient(getAssets()));
         webView.setWebChromeClient(new WebChromeClient() {
@@ -242,18 +255,119 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private class BillingBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean isAdFree() {
+            return billingManager != null && billingManager.isAdFree();
+        }
+
+        @JavascriptInterface
+        public String getPrice() {
+            return billingManager != null ? billingManager.getFormattedPrice() : "";
+        }
+
+        @JavascriptInterface
+        public void purchaseRemoveAds() {
+            runOnUiThread(() -> {
+                if (billingManager != null) {
+                    billingManager.launchPurchaseFlow(MainActivity.this);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void restorePurchases() {
+            runOnUiThread(() -> {
+                if (billingManager != null) {
+                    billingManager.queryPurchases(true);
+                }
+            });
+        }
+    }
+
+    private void handleBillingStateChanged(boolean adFree, String formattedPrice, String statusMessage) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (adFree) {
+            hideAndDestroyAds();
+        } else if (adView == null) {
+            initMobileAdsIfNeeded();
+        }
+        pushBillingStateToWeb(adFree, formattedPrice, statusMessage);
+    }
+
+    private void pushBillingStateToWeb(boolean adFree, String formattedPrice, String statusMessage) {
+        if (webView == null || isFinishing() || isDestroyed()) return;
+        String safePrice = JSONObject.quote(formattedPrice != null ? formattedPrice : "");
+        String safeMsg = JSONObject.quote(statusMessage != null ? statusMessage : "");
+        String js = "window.onMeuBusaoBillingUpdate && window.onMeuBusaoBillingUpdate("
+            + (adFree ? "true" : "false") + "," + safePrice + "," + safeMsg + ");";
+        webView.evaluateJavascript(js, null);
+    }
+
+    private void initMobileAdsIfNeeded() {
+        if (billingManager != null && billingManager.isAdFree()) {
+            hideAndDestroyAds();
+            return;
+        }
+        if (adDividerView != null) {
+            adDividerView.setVisibility(View.VISIBLE);
+        }
+        if (adContainerView != null) {
+            adContainerView.setVisibility(View.VISIBLE);
+        }
+        if (mobileAdsInitialized) {
+            if (adView == null) {
+                loadAdaptiveFooterBanner();
+            }
+            return;
+        }
+        mobileAdsInitialized = true;
+        new Thread(() -> MobileAds.initialize(this, initializationStatus ->
+            runOnUiThread(this::loadAdaptiveFooterBanner)
+        )).start();
+    }
+
+    private void hideAndDestroyAds() {
+        if (adView != null) {
+            adView.destroy();
+            adView = null;
+        }
+        if (adContainerView != null) {
+            adContainerView.removeAllViews();
+            adContainerView.setVisibility(View.GONE);
+        }
+        if (adDividerView != null) {
+            adDividerView.setVisibility(View.GONE);
+        }
+    }
+
     private void loadAdaptiveFooterBanner() {
         if (isFinishing() || isDestroyed() || adContainerView == null) {
             return;
         }
+        if (billingManager != null && billingManager.isAdFree()) {
+            hideAndDestroyAds();
+            return;
+        }
         String adUnitId = BuildConfig.ADMOB_BANNER_UNIT_ID;
         if (adUnitId == null || adUnitId.trim().isEmpty()) {
-            adContainerView.setVisibility(View.GONE);
+            hideAndDestroyAds();
             return;
         }
 
         adContainerView.post(() -> {
             if (isFinishing() || isDestroyed()) return;
+            if (billingManager != null && billingManager.isAdFree()) {
+                hideAndDestroyAds();
+                return;
+            }
             adView = new AdView(this);
             adView.setAdUnitId(adUnitId);
             adView.setAdSize(getAdaptiveBannerSize());
@@ -307,6 +421,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (billingManager != null) {
+            billingManager.queryPurchases(false);
+        }
         if (adView != null) {
             adView.resume();
         }
@@ -314,8 +431,13 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (billingManager != null) {
+            billingManager.destroy();
+            billingManager = null;
+        }
         if (adView != null) {
             adView.destroy();
+            adView = null;
         }
         super.onDestroy();
     }

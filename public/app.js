@@ -154,6 +154,14 @@
     btnClearSim: $("btn-clear-sim"),
     gmapsKeyInput: $("gmaps-key-input"),
     btnSaveGmapsKey: $("btn-save-gmaps-key"),
+    billingPill: $("billing-pill"),
+    billingActiveBadge: $("billing-active-badge"),
+    billingDesc: $("billing-desc"),
+    billingActionsRow: $("billing-actions-row"),
+    btnBuyRemoveAds: $("btn-buy-remove-ads"),
+    btnRestorePurchase: $("btn-restore-purchase"),
+    billingWebNote: $("billing-web-note"),
+    billingFeedback: $("billing-feedback"),
   };
 
   /* ------------------------------------------------------------------------
@@ -1581,6 +1589,7 @@
 
   function openSettingsModal() {
     updateSettingsModalMeta();
+    syncBillingFromNative();
     const bh = getBHNow();
     el.simTimeInput.value = bh.hhmm;
     el.gmapsKeyInput.value = state.googleMapsApiKey || "";
@@ -2319,11 +2328,127 @@
   }
 
   /* ------------------------------------------------------------------------
+     Google Play Billing — Versão Sem Anúncios (Compra Única: remove_ads)
+     ------------------------------------------------------------------------ */
+
+  function hasNativeBillingBridge() {
+    return !!(window.MeuBusaoBilling && typeof window.MeuBusaoBilling.purchaseRemoveAds === "function");
+  }
+
+  function updateBillingUI(adFree, formattedPrice, statusMessage) {
+    if (!el.btnBuyRemoveAds) return;
+
+    const nativeAvailable = hasNativeBillingBridge();
+    const isAdFree = !!adFree;
+
+    if (!nativeAvailable) {
+      if (el.billingActiveBadge) el.billingActiveBadge.classList.add("hidden");
+      if (el.billingActionsRow) el.billingActionsRow.classList.add("hidden");
+      if (el.billingWebNote) el.billingWebNote.classList.remove("hidden");
+      if (el.billingPill) el.billingPill.textContent = "App Android";
+      return;
+    }
+
+    if (el.billingWebNote) el.billingWebNote.classList.add("hidden");
+
+    if (isAdFree) {
+      if (el.billingActiveBadge) el.billingActiveBadge.classList.remove("hidden");
+      if (el.billingActionsRow) el.billingActionsRow.classList.add("hidden");
+      if (el.billingPill) el.billingPill.textContent = "Ativo";
+      if (el.billingDesc) {
+        el.billingDesc.textContent =
+          "Obrigado por apoiar o Meu Busão! O banner de propaganda foi removido permanentemente.";
+      }
+      const webAdFooter = $("web-ad-footer");
+      if (webAdFooter) webAdFooter.classList.add("hidden");
+      document.body.classList.remove("has-web-ad");
+    } else {
+      if (el.billingActiveBadge) el.billingActiveBadge.classList.add("hidden");
+      if (el.billingActionsRow) el.billingActionsRow.classList.remove("hidden");
+      if (el.billingPill) el.billingPill.textContent = "Compra única";
+      if (el.billingDesc) {
+        el.billingDesc.textContent =
+          "Remova permanentemente o banner de propaganda do rodapé com um pagamento único pela Google Play.";
+      }
+      const priceStr = (formattedPrice || "").trim();
+      el.btnBuyRemoveAds.textContent = priceStr
+        ? `Remover anúncios — ${priceStr}`
+        : "Remover anúncios";
+    }
+
+    if (el.billingFeedback) {
+      const msg = (statusMessage || "").trim();
+      if (msg) {
+        el.billingFeedback.textContent = msg;
+        el.billingFeedback.classList.remove("hidden");
+        el.billingFeedback.classList.toggle("is-success", isAdFree);
+      } else if (!statusMessage) {
+        // Mantém oculto se não houver nova mensagem de status
+      }
+    }
+  }
+
+  function syncBillingFromNative() {
+    if (!hasNativeBillingBridge()) {
+      updateBillingUI(false, "", "");
+      return;
+    }
+    try {
+      const adFree = !!window.MeuBusaoBilling.isAdFree();
+      const price = String(window.MeuBusaoBilling.getPrice() || "");
+      updateBillingUI(adFree, price, "");
+    } catch {
+      updateBillingUI(false, "", "");
+    }
+  }
+
+  function bindBillingEvents() {
+    if (el.btnBuyRemoveAds) {
+      el.btnBuyRemoveAds.addEventListener("click", () => {
+        if (!hasNativeBillingBridge()) return;
+        if (el.billingFeedback) {
+          el.billingFeedback.textContent = "Abrindo pagamento seguro da Google Play...";
+          el.billingFeedback.classList.remove("hidden", "is-success");
+        }
+        try {
+          window.MeuBusaoBilling.purchaseRemoveAds();
+        } catch {
+          if (el.billingFeedback) {
+            el.billingFeedback.textContent = "Não foi possível iniciar a compra agora.";
+          }
+        }
+      });
+    }
+    if (el.btnRestorePurchase) {
+      el.btnRestorePurchase.addEventListener("click", () => {
+        if (!hasNativeBillingBridge()) return;
+        if (el.billingFeedback) {
+          el.billingFeedback.textContent = "Verificando compras na sua conta Google Play...";
+          el.billingFeedback.classList.remove("hidden", "is-success");
+        }
+        try {
+          window.MeuBusaoBilling.restorePurchases();
+        } catch {
+          if (el.billingFeedback) {
+            el.billingFeedback.textContent = "Não foi possível consultar a Google Play agora.";
+          }
+        }
+      });
+    }
+  }
+
+  window.onMeuBusaoBillingUpdate = function (adFree, formattedPrice, statusMessage) {
+    updateBillingUI(adFree, formattedPrice, statusMessage);
+  };
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
   async function init() {
     bindEvents();
+    bindBillingEvents();
+    syncBillingFromNative();
     initWebAdSenseBanner();
     updateAlarmHeaderBadge();
     startLiveTimers();

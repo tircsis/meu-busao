@@ -1,15 +1,16 @@
 # Guia de Publicação — Google Play Console (Meu Busão)
 
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
-- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.3.1-release.aab` (Android App Bundle assinado, `versionCode 5`, `versionName 1.3.1`, `targetSdk 35`, `minSdk 24`).
+- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.4.0-release.aab` (Android App Bundle assinado, `versionCode 6`, `versionName 1.4.0`, `targetSdk 35`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
 - **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (Alias: `meubusao`, Senha padrão: `MeuBusaoBH2026`). *Ative o Play App Signing ao criar o app no Console.*
 
-## 2. Google AdMob (Configurado com IDs reais de produção!)
-- **ID do aplicativo:** `ca-app-pub-9195249549051056~6819212604`
+## 2. Google AdMob + Compra no App (`remove_ads`)
+- **ID do aplicativo AdMob:** `ca-app-pub-9195249549051056~6819212604`
 - **ID do bloco Banner (rodapé):** `ca-app-pub-9195249549051056/5015176345`
-- **`app-ads.txt` e `ads.txt`:** Já configurados com `google.com, pub-9195249549051056, DIRECT, f08c47fec0942fa0`.
-- **Após o app ser aprovado na Google Play:** volte em **AdMob → Apps → Meu Busão → Configurações do app** e vincule à Google Play Store para liberar a veiculação completa dos anúncios.
+- **Produto de compra única (Google Play Billing v7):** ID exato **`remove_ads`** (em *Monetizar com o Google Play → Produtos → Produtos no app / Produtos de compra única*).
+- **Classificação de conteúdo:** marque **Sim** na pergunta *"A aplicação permite que os utilizadores comprem artigos digitais?"*.
+- **Após o app ser aprovado na Google Play:** volte em **AdMob → Apps → Meu Busão → Configurações do app** e vincule à Google Play Store.
 
 ---
 
