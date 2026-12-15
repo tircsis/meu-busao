@@ -23,7 +23,7 @@
     alarms: loadJSON(STORAGE_ALARMS, []),
     firedAlarmsToday: {}, // alarmId + dateKey -> true
 
-    currentView: "browser", // 'browser' | 'line'
+    currentView: "browser", // 'browser' | 'line' | 'route' | 'nearby' | 'explore'
     activeTab: "schedule", // 'schedule' | 'itinerary' | 'map'
     activeDay: null, // 'util' | 'sabado' | 'domingo'
     activeDirectionKey: null,
@@ -39,12 +39,25 @@
     mapMode: "interactive", // 'interactive' | 'gmaps-embed'
     mapLayer: "streets", // 'streets' | 'satellite'
     leafletMap: null,
-    leafletLayers: { base: null, routeGroup: null },
+    leafletLayers: { base: null, routeGroup: null, liveBusGroup: null },
     googleMap: null,
     googleOverlays: [],
     googleMapsApiKey: localStorage.getItem(STORAGE_GMAPS_KEY) || "",
     googleMapsLoaded: false,
     googleMapsFailed: false,
+
+    // v1.5.0 — Como Chegar, Perto de Mim, Explore BH, Share e Tempo Real PBH
+    exploreData: null,
+    stopsIndex: null,
+    stopsCatalog: null,
+    routeOrigin: null,
+    routeDest: null,
+    nearbyRadius: 300,
+    nearbyCoords: null,
+    exploreFilter: { query: "", type: "all", region: "all" },
+    liveBusEnabled: false,
+    liveBusTimer: null,
+    lastNextBusShare: null,
 
     simulatedMinutes: null, // null = tempo real BH
     serverMeta: null,
@@ -65,6 +78,7 @@
     btnClearSearch: $("btn-clear-search"),
     btnOpenList: $("btn-open-list"),
     searchDropdown: $("search-dropdown"),
+    appModeNav: $("app-mode-nav"),
 
     simBanner: $("sim-time-banner"),
     simTimeLabel: $("sim-time-label"),
@@ -77,6 +91,9 @@
 
     viewBrowser: $("view-browser"),
     viewLine: $("view-line"),
+    viewRoutePlanner: $("view-route-planner"),
+    viewNearby: $("view-nearby"),
+    viewExplore: $("view-explore"),
 
     quickSection: $("quick-access-section"),
     quickTitle: $("quick-access-title"),
@@ -123,12 +140,14 @@
     panelItinerary: $("panel-itinerary"),
     panelMap: $("panel-map"),
 
+    holidayBanner: $("holiday-banner"),
     nextBusCard: $("next-bus-card"),
     nextBusStatusLabel: $("next-bus-status-label"),
     nextBusCountdown: $("next-bus-countdown"),
     nextBusTime: $("next-bus-time"),
     nextBusSubinfo: $("next-bus-subinfo"),
     btnJumpCurrent: $("btn-jump-current"),
+    btnShareNextBus: $("btn-share-next-bus"),
     intervalProgressWrap: $("interval-progress-wrap"),
     intervalProgressFill: $("interval-progress-fill"),
     nextBusNeighbors: $("next-bus-neighbors"),
@@ -144,6 +163,9 @@
     itineraryContent: $("itinerary-content"),
 
     interactiveLayerControls: $("interactive-layer-controls"),
+    btnLiveBusGps: $("btn-live-bus-gps"),
+    liveBusStatus: $("live-bus-status"),
+    mlegLiveWrap: $("mleg-live-wrap"),
     btnLayerToggle: $("btn-layer-toggle"),
     btnFitRoute: $("btn-fit-route"),
     interactiveMapWrap: $("interactive-map-wrap"),
@@ -152,6 +174,28 @@
     gmapsIframe: $("gmaps-iframe"),
     mapRouteSummary: $("map-route-summary"),
     btnOpenGoogleMaps: $("btn-open-google-maps"),
+
+    // v1.5.0 — Como Chegar
+    routeOriginInput: $("route-origin-input"),
+    routeOriginResults: $("route-origin-results"),
+    btnRouteUseGps: $("btn-route-use-gps"),
+    btnRouteSwap: $("btn-route-swap"),
+    routeDestInput: $("route-dest-input"),
+    routeDestResults: $("route-dest-results"),
+    routeQuickDests: $("route-quick-dests"),
+    btnPlanRoute: $("btn-plan-route"),
+    routeResults: $("route-results"),
+
+    // v1.5.0 — Perto de Mim
+    btnNearbyLocate: $("btn-nearby-locate"),
+    nearbyResults: $("nearby-results"),
+
+    // v1.5.0 — Explore BH
+    exploreSearchInput: $("explore-search-input"),
+    exploreCountAll: $("explore-count-all"),
+    exploreCountTurismo: $("explore-count-turismo"),
+    exploreRegionSelect: $("explore-region-select"),
+    exploreList: $("explore-list"),
 
     alarmModal: $("alarm-modal"),
     btnCloseAlarmModal: $("btn-close-alarm-modal"),
@@ -210,6 +254,14 @@
     }
   }
 
+  function normalizeText(str) {
+    return String(str ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
   function escapeHtml(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -244,6 +296,9 @@
     const now = new Date();
     const parts = new Intl.DateTimeFormat("en-GB", {
       timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",
@@ -254,19 +309,31 @@
     const map = {};
     for (const p of parts) map[p.type] = p.value;
 
+    const year = parseInt(map.year, 10);
+    const month = parseInt(map.month, 10);
+    const day = parseInt(map.day, 10);
     const hour = parseInt(map.hour, 10) % 24;
     const minute = parseInt(map.minute, 10);
     const second = parseInt(map.second, 10);
     const weekday = map.weekday; // Mon, Tue, ..., Sat, Sun
 
+    const holidayName =
+      window.MEUBUSAO_HOLIDAYS && typeof window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts === "function"
+        ? window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts(year, month, day)
+        : null;
+
     let todayType = "util";
-    if (weekday === "Sat") todayType = "sabado";
-    else if (weekday === "Sun") todayType = "domingo";
+    if (holidayName || weekday === "Sun") todayType = "domingo";
+    else if (weekday === "Sat") todayType = "sabado";
 
     const realMinutes = hour * 60 + minute;
     const activeMinutes = state.simulatedMinutes !== null ? state.simulatedMinutes : realMinutes;
 
     return {
+      year,
+      month,
+      day,
+      holidayName,
       hour: Math.floor(activeMinutes / 60),
       minute: activeMinutes % 60,
       second: state.simulatedMinutes !== null ? 0 : second,
@@ -355,20 +422,30 @@
     return true;
   }
 
+  async function fetchStaticJSON(relPath) {
+    if (window.MEUBUSAO_LIVE_SYNC && typeof window.MEUBUSAO_LIVE_SYNC.fetchStaticWithLiveFallback === "function") {
+      return await window.MEUBUSAO_LIVE_SYNC.fetchStaticWithLiveFallback(relPath);
+    }
+    const res = await fetch(`./data/${relPath}`);
+    if (res.status === 404) throw new Error("NOT_FOUND");
+    if (!res.ok) throw new Error(`HTTP_${res.status}`);
+    return await res.json();
+  }
+
   async function fetchStatus() {
     try {
       const isStatic = await detectDataMode();
       let data = state._initialStatus;
       if (!data) {
-        const res = await fetch(isStatic ? "./data/status.json" : "./api/status");
-        data = await res.json();
+        data = isStatic ? await fetchStaticJSON("status.json") : await (await fetch("./api/status")).json();
       }
       state.serverMeta = data.meta || {};
       if (!state.googleMapsApiKey && data.google_maps_api_key) {
         state.googleMapsApiKey = data.google_maps_api_key;
       }
-      if (isStatic && el.btnSyncNow) {
-        el.btnSyncNow.classList.add("hidden");
+      // Em modo estático / Android, o botão "Atualizar horários agora" dispara atualização silenciosa via GitHub Pages!
+      if (el.btnSyncNow) {
+        el.btnSyncNow.classList.remove("hidden");
       }
       const feedDate = formatFeedVersion(state.serverMeta.feed_version);
       if (feedDate) {
@@ -383,8 +460,7 @@
   async function fetchAllLines() {
     try {
       const isStatic = await detectDataMode();
-      const res = await fetch(isStatic ? "./data/lines.json" : "./api/lines");
-      const data = await res.json();
+      const data = isStatic ? await fetchStaticJSON("lines.json") : await (await fetch("./api/lines")).json();
       state.allLines = data.lines || [];
       el.countAll.textContent = String(state.allLines.length);
       renderQuickAccess();
@@ -394,10 +470,121 @@
     }
   }
 
-  async function openLine(shortName, pushHistory = true) {
+  async function loadExploreData() {
+    if (state.exploreData) return state.exploreData;
+    const isStatic = await detectDataMode();
+    const data = isStatic ? await fetchStaticJSON("explore_bh.json") : await (await fetch("./api/explore")).json();
+    state.exploreData = data;
+    if (el.exploreCountAll && data && data.count) {
+      el.exploreCountAll.textContent = String(data.count);
+    }
+    if (el.exploreCountTurismo && data && data.tourism_count) {
+      el.exploreCountTurismo.textContent = String(data.tourism_count);
+    }
+    return data;
+  }
+
+  async function loadStopsIndex() {
+    if (state.stopsIndex) return state.stopsIndex;
+    const isStatic = await detectDataMode();
+    const data = isStatic ? await fetchStaticJSON("stops_index.json") : await (await fetch("./api/stops-index")).json();
+    state.stopsIndex = data;
+    buildStopsCatalog();
+    return data;
+  }
+
+  function buildStopsCatalog() {
+    if (!state.stopsIndex || !Array.isArray(state.stopsIndex.s)) return;
+    // Cria catálogo compacto de estações, praças e avenidas principais para autocomplete instantâneo offline
+    const seen = new Map();
+    const stops = state.stopsIndex.s;
+    for (let i = 0; i < stops.length; i++) {
+      const s = stops[i];
+      const name = String(s[2] || "").trim();
+      if (!name) continue;
+      const cleanStreet = name.replace(/\s+\d+[A-Za-z]?$/, "").trim();
+      const key = normalizeText(cleanStreet);
+      if (!key || key.length < 4) continue;
+      const prev = seen.get(key);
+      const visitsLen = (s[3] || []).length;
+      if (!prev || visitsLen > prev.score) {
+        seen.set(key, {
+          label: cleanStreet,
+          sub: `Ponto de ônibus em BH (${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`,
+          lat: s[0],
+          lon: s[1],
+          score: visitsLen,
+          norm: key,
+          kind: "stop",
+        });
+      }
+    }
+    state.stopsCatalog = Array.from(seen.values()).sort((a, b) => b.score - a.score);
+  }
+
+  function updateAppModeNavUI(activeMode) {
+    if (!el.appModeNav) return;
+    const target = activeMode === "line" ? "browser" : activeMode;
+    el.appModeNav.querySelectorAll("[data-app-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.appMode === target);
+    });
+  }
+
+  function hideAllViews() {
+    if (el.viewBrowser) el.viewBrowser.classList.add("hidden");
+    if (el.viewLine) el.viewLine.classList.add("hidden");
+    if (el.viewRoutePlanner) el.viewRoutePlanner.classList.add("hidden");
+    if (el.viewNearby) el.viewNearby.classList.add("hidden");
+    if (el.viewExplore) el.viewExplore.classList.add("hidden");
+  }
+
+  async function showAppMode(mode) {
+    stopLiveBusPolling(false);
+    el.searchDropdown.classList.add("hidden");
+    hideAllViews();
+
+    if (mode === "route") {
+      state.currentView = "route";
+      el.viewRoutePlanner.classList.remove("hidden");
+      updateAppModeNavUI("route");
+      window.scrollTo({ top: 0, behavior: "instant" });
+      await Promise.all([loadExploreData().catch(() => null), loadStopsIndex().catch(() => null)]);
+      return;
+    }
+
+    if (mode === "nearby") {
+      state.currentView = "nearby";
+      el.viewNearby.classList.remove("hidden");
+      updateAppModeNavUI("nearby");
+      window.scrollTo({ top: 0, behavior: "instant" });
+      await loadStopsIndex().catch(() => null);
+      if (state.nearbyCoords) {
+        renderNearbyResults(state.nearbyCoords.lat, state.nearbyCoords.lon, state.nearbyCoords.label);
+      }
+      return;
+    }
+
+    if (mode === "explore") {
+      state.currentView = "explore";
+      el.viewExplore.classList.remove("hidden");
+      updateAppModeNavUI("explore");
+      window.scrollTo({ top: 0, behavior: "instant" });
+      if (!state.exploreData && el.exploreList) {
+        el.exploreList.innerHTML = `<div class="loading-box">Carregando pontos turísticos, bares e restaurantes de BH...</div>`;
+      }
+      await loadExploreData().catch(() => null);
+      renderExploreList();
+      return;
+    }
+
+    showBrowserView(false);
+  }
+
+  async function openLine(shortName, pushHistory = true, preferredDirKey = null) {
     const code = String(shortName || "").trim();
     if (!code) return;
 
+    stopLiveBusPolling(true);
     state.currentView = "line";
     state.activeTab = "schedule";
     state.tripLeg = "ida";
@@ -408,8 +595,9 @@
     el.searchDropdown.classList.add("hidden");
     hideFavStartupPrompt();
 
-    el.viewBrowser.classList.add("hidden");
+    hideAllViews();
     el.viewLine.classList.remove("hidden");
+    updateAppModeNavUI("line");
     renderStartupLinesBar(code);
     window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -436,27 +624,33 @@
 
     try {
       const isStatic = await detectDataMode();
-      const endpoint = isStatic
-        ? `./data/lines/${encodeURIComponent(safeLineFilename(code))}.json`
-        : `./api/lines/${encodeURIComponent(code)}`;
-
-      let res = await fetch(endpoint);
-      if (!res.ok && res.status !== 404) {
-        await new Promise((r) => setTimeout(r, 250));
-        res = await fetch(endpoint);
+      let data;
+      if (isStatic) {
+        data = await fetchStaticJSON(`lines/${encodeURIComponent(safeLineFilename(code))}.json`);
+      } else {
+        const endpoint = `./api/lines/${encodeURIComponent(code)}`;
+        let res = await fetch(endpoint);
+        if (!res.ok && res.status !== 404) {
+          await new Promise((r) => setTimeout(r, 250));
+          res = await fetch(endpoint);
+        }
+        if (res.status === 404) throw new Error("NOT_FOUND");
+        if (!res.ok) throw new Error(`HTTP_${res.status}`);
+        data = await res.json();
       }
-      if (res.status === 404) throw new Error("NOT_FOUND");
-      if (!res.ok) throw new Error(`HTTP_${res.status}`);
-      const data = await res.json();
 
       state.lineData = data;
       state.itineraryCache = data.itineraries ? { ...data.itineraries } : {};
       const bh = getBHNow();
 
-      // Seleciona primeiro sentido disponível
-      state.activeDirectionKey = data.directions.length ? data.directions[0].direction_key : null;
+      // Seleciona sentido preferido (se veio do Como Chegar) ou primeiro disponível
+      if (preferredDirKey && data.directions.some((d) => d.direction_key === preferredDirKey)) {
+        state.activeDirectionKey = preferredDirKey;
+      } else {
+        state.activeDirectionKey = data.directions.length ? data.directions[0].direction_key : null;
+      }
 
-      // Seleciona o tipo de dia de hoje (ou primeiro dia que tiver horários se a linha não rodar hoje)
+      // Seleciona o tipo de dia de hoje (já considerando feriados de BH!) ou primeiro dia com horários
       const dirSched = state.activeDirectionKey ? data.schedules[state.activeDirectionKey] : null;
       if (dirSched && dirSched[bh.todayType] && dirSched[bh.todayType].length > 0) {
         state.activeDay = bh.todayType;
@@ -507,14 +701,20 @@
      ------------------------------------------------------------------------ */
 
   function showBrowserView(focusSearch = false) {
+    stopLiveBusPolling(false);
     state.currentView = "browser";
-    el.viewLine.classList.add("hidden");
+    hideAllViews();
     el.viewBrowser.classList.remove("hidden");
     el.searchDropdown.classList.add("hidden");
+    updateAppModeNavUI("browser");
 
-    const url = new URL(window.location.href);
-    url.searchParams.delete("linha");
-    window.history.replaceState({}, "", url.toString());
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("linha");
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore
+    }
 
     renderQuickAccess();
     renderLinesList();
@@ -890,7 +1090,7 @@
 
   function renderSearchDropdown() {
     const q = state.searchQuery.trim();
-    if (state.currentView !== "line" || !q) {
+    if (state.currentView === "browser" || !q) {
       el.searchDropdown.classList.add("hidden");
       return;
     }
@@ -1066,12 +1266,19 @@
     el.panelItinerary.classList.toggle("hidden", tab !== "itinerary");
     el.panelMap.classList.toggle("hidden", tab !== "map");
 
+    if (tab !== "map") {
+      stopLiveBusPolling(false);
+    }
+
     if (tab === "schedule") {
       renderSchedulePanel(false);
     } else if (tab === "itinerary") {
       renderItineraryPanel();
     } else if (tab === "map") {
       renderMapPanel();
+      if (state.liveBusEnabled) {
+        startLiveBusPolling();
+      }
     }
   }
 
@@ -1212,6 +1419,16 @@
       btn.title = `${count} partidas`;
     });
 
+    // Banner automático de feriado nacional ou municipal em Belo Horizonte
+    if (el.holidayBanner) {
+      if (bh.holidayName) {
+        el.holidayBanner.textContent = `📅 Feriado em BH: ${bh.holidayName} — tabela de Domingo / Feriado ativada automaticamente.`;
+        el.holidayBanner.classList.remove("hidden");
+      } else {
+        el.holidayBanner.classList.add("hidden");
+      }
+    }
+
     const rawSlots = dirSched[state.activeDay] || [];
     const isReturnLeg = Boolean(dirObj && dirObj.is_round_trip && state.tripLeg === "retorno" && dirObj.return_offset_min > 0);
     const legOffset = isReturnLeg ? Number(dirObj.return_offset_min) : 0;
@@ -1245,6 +1462,8 @@
     el.selectedSlotBanner.classList.add("hidden");
 
     if (slots.length === 0) {
+      state.lastNextBusShare = null;
+      if (el.btnShareNextBus) el.btnShareNextBus.classList.add("hidden");
       el.nextBusCard.classList.add("inactive-day");
       el.nextBusStatusLabel.textContent = `SEM OPERAÇÃO (${dayLabel(state.activeDay).toUpperCase()})`;
       el.nextBusCountdown.textContent = "—";
@@ -1275,6 +1494,28 @@
     // Atualiza o Card Principal de Destaque
     el.nextBusCard.classList.toggle("inactive-day", !isViewingToday);
     el.btnJumpCurrent.classList.remove("hidden");
+    if (el.btnShareNextBus) el.btnShareNextBus.classList.remove("hidden");
+
+    // Prepara payload de compartilhamento 1 toque no WhatsApp
+    const myStop = getActiveMyStop();
+    let shareMyStopName = "";
+    let shareMyStopTime = "";
+    if (myStop && rawSlots.length > 0) {
+      const off = Number(myStop.time_offset_min || 0);
+      const stopIdx = rawSlots.findIndex((s) => s.minutes + off >= bh.minutes);
+      const stopBus = rawSlots[stopIdx >= 0 ? stopIdx : 0];
+      if (stopBus) {
+        shareMyStopName = myStop.stop_name;
+        shareMyStopTime = formatMinutesHHMM(stopBus.minutes + off);
+      }
+    }
+    state.lastNextBusShare = {
+      lineCode: state.lineData.route.short_name,
+      modeLabel: dirObj ? dirObj.mode_label : "",
+      nextTime: nextSlot.time,
+      myStopName: shareMyStopName,
+      myStopTime: shareMyStopTime,
+    };
 
     const actionVerb = isReturnLeg ? "RETORNO DO CENTRO" : "PRÓXIMA SAÍDA";
     if (isViewingToday) {
@@ -1757,6 +1998,7 @@
 
       state.leafletLayers.base = getLeafletTileLayer(state.mapLayer).addTo(state.leafletMap);
       state.leafletLayers.routeGroup = L.layerGroup().addTo(state.leafletMap);
+      state.leafletLayers.liveBusGroup = L.layerGroup().addTo(state.leafletMap);
     }
 
     const group = state.leafletLayers.routeGroup;
@@ -1840,6 +2082,114 @@
   }
 
   /* ------------------------------------------------------------------------
+     Tempo Real GPS da Frota (Dados Abertos PBH / SUMOB)
+     ------------------------------------------------------------------------ */
+
+  function stopLiveBusPolling(resetToggle = false) {
+    if (state.liveBusTimer) {
+      clearInterval(state.liveBusTimer);
+      state.liveBusTimer = null;
+    }
+    if (resetToggle) {
+      state.liveBusEnabled = false;
+      if (el.btnLiveBusGps) el.btnLiveBusGps.classList.remove("active");
+      if (el.liveBusStatus) el.liveBusStatus.classList.add("hidden");
+      if (el.mlegLiveWrap) el.mlegLiveWrap.classList.add("hidden");
+      if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
+    }
+  }
+
+  function startLiveBusPolling() {
+    stopLiveBusPolling(false);
+    if (!state.liveBusEnabled || state.currentView !== "line" || state.activeTab !== "map") return;
+    fetchAndRenderLiveBuses();
+    state.liveBusTimer = setInterval(() => {
+      if (state.liveBusEnabled && state.currentView === "line" && state.activeTab === "map") {
+        fetchAndRenderLiveBuses();
+      } else {
+        stopLiveBusPolling(false);
+      }
+    }, 20000);
+  }
+
+  function toggleLiveBusGps() {
+    if (!state.lineData) return;
+    state.liveBusEnabled = !state.liveBusEnabled;
+    if (el.btnLiveBusGps) el.btnLiveBusGps.classList.toggle("active", state.liveBusEnabled);
+    if (state.liveBusEnabled) {
+      if (el.mlegLiveWrap) el.mlegLiveWrap.classList.remove("hidden");
+      startLiveBusPolling();
+    } else {
+      stopLiveBusPolling(true);
+    }
+  }
+
+  async function fetchAndRenderLiveBuses() {
+    if (!state.lineData || !el.liveBusStatus) return;
+    const route = state.lineData.route;
+    const code = route.short_name;
+    const sup = route.is_suplementar ? "1" : "0";
+
+    el.liveBusStatus.classList.remove("hidden", "is-warn");
+    el.liveBusStatus.textContent = `🛰️ Buscando posição GPS ao vivo da linha ${code} (Dados Abertos PBH)...`;
+
+    try {
+      const res = await fetch(`./api/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      const data = await res.json();
+
+      if (state.leafletLayers.liveBusGroup) {
+        state.leafletLayers.liveBusGroup.clearLayers();
+      }
+
+      if (!data.available) {
+        el.liveBusStatus.classList.add("is-warn");
+        el.liveBusStatus.textContent = `🛰️ ${data.reason || "GPS ao vivo da PBH temporariamente indisponível nesta rede."}`;
+        return;
+      }
+
+      const vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
+      const bh = getBHNow();
+      if (vehicles.length === 0) {
+        el.liveBusStatus.classList.add("is-warn");
+        el.liveBusStatus.textContent = `🛰️ Nenhum veículo da linha ${code} transmitindo GPS agora (${bh.hhmm}). Atualizando a cada 20s...`;
+        return;
+      }
+
+      el.liveBusStatus.classList.remove("is-warn");
+      el.liveBusStatus.textContent = `🟢 ${vehicles.length} ${vehicles.length === 1 ? "ônibus" : "ônibus"} da linha ${code} ao vivo agora (${bh.hhmm}) — GPS oficial PBH.`;
+
+      if (window.L && state.leafletMap && state.leafletLayers.liveBusGroup) {
+        vehicles.forEach((v) => {
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="live-bus-pin" title="Linha ${escapeHtml(code)}">🚌</div>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+          });
+          const speedTxt = Number.isFinite(v.speed) ? `${Math.round(v.speed)} km/h` : "—";
+          const popupHtml = `
+            <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.4;">
+              <strong>🚌 Linha ${escapeHtml(code)} (Ao vivo)</strong><br/>
+              Veículo: <strong>${escapeHtml(v.id || "—")}</strong> • Velocidade: <strong>${speedTxt}</strong><br/>
+              <span style="color:#047857;font-weight:700;">Dados Abertos PBH / SUMOB</span>
+            </div>
+          `;
+          L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 })
+            .bindPopup(popupHtml)
+            .addTo(state.leafletLayers.liveBusGroup);
+        });
+      }
+    } catch {
+      el.liveBusStatus.classList.add("is-warn");
+      el.liveBusStatus.textContent =
+        "🛰️ GPS ao vivo da PBH funciona diretamente pelo App Android no Brasil ou quando o servidor local consegue consultar temporeal.pbh.gov.br.";
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Settings Modal (Sync SUMOB, Time Simulator, Google Maps Key)
      ------------------------------------------------------------------------ */
 
@@ -1848,9 +2198,13 @@
     const verDate = formatFeedVersion(m.feed_version) || "—";
     const routesCount = m.routes_count || state.allLines.length || "—";
     const depCount = m.departures_count ? Number(m.departures_count).toLocaleString("pt-BR") : "—";
+    const liveNote =
+      window.MEUBUSAO_LIVE_SYNC && window.MEUBUSAO_LIVE_SYNC.state && window.MEUBUSAO_LIVE_SYNC.state.usingRemote
+        ? `<br/><span style="color:#047857;font-weight:700;">✓ Atualização silenciosa ativa (horários mais recentes em cache offline)</span>`
+        : "";
     el.settingsFeedInfo.innerHTML = `
       Fonte: <strong>SUMOB / BHTrans (Prefeitura de BH)</strong><br/>
-      Versão do quadro: <strong>${verDate}</strong> • <strong>${routesCount}</strong> linhas • <strong>${depCount}</strong> horários indexados.
+      Versão do quadro: <strong>${verDate}</strong> • <strong>${routesCount}</strong> linhas • <strong>${depCount}</strong> horários indexados.${liveNote}
     `;
   }
 
@@ -1872,6 +2226,32 @@
   async function triggerSync() {
     el.btnSyncNow.disabled = true;
     el.syncFeedback.classList.remove("hidden");
+
+    const isStatic = await detectDataMode();
+    if (isStatic && window.MEUBUSAO_LIVE_SYNC) {
+      el.syncFeedback.textContent = "Verificando quadro SUMOB mais recente na nuvem...";
+      try {
+        const curVer = state.serverMeta && state.serverMeta.feed_version;
+        const result = await window.MEUBUSAO_LIVE_SYNC.checkSilentUpdate(curVer, true);
+        el.btnSyncNow.disabled = false;
+        if (result.updated) {
+          state._initialStatus = null;
+          state.exploreData = null;
+          state.stopsIndex = null;
+          await Promise.all([fetchStatus(), fetchAllLines()]);
+          el.syncFeedback.textContent = `✓ Horários atualizados para a versão ${formatFeedVersion(result.feedVersion) || result.feedVersion} (salvos para uso offline)!`;
+        } else if (result.reason === "offline") {
+          el.syncFeedback.textContent = "Sem internet no momento. O app continua funcionando normalmente com os horários offline.";
+        } else {
+          el.syncFeedback.textContent = "Seus horários já estão na versão mais recente da SUMOB/BHTrans.";
+        }
+      } catch {
+        el.btnSyncNow.disabled = false;
+        el.syncFeedback.textContent = "Não foi possível verificar agora. O modo offline segue ativo.";
+      }
+      return;
+    }
+
     el.syncFeedback.textContent = "Sincronizando dados oficiais da SUMOB/BHTrans... isso leva ~25 segundos.";
     try {
       const res = await fetch("/api/sync", { method: "POST" });
@@ -2820,11 +3200,679 @@
   };
 
   /* ------------------------------------------------------------------------
+     v1.5.0 — Como Chegar (GPS -> Destino), Perto de Mim (300m) & Explore BH
+     ------------------------------------------------------------------------ */
+
+  const BH_LANDMARKS = [
+    { label: "Praça Sete (Centro)", sub: "Marco Zero • Centro de BH", lat: -19.9191, lon: -43.9386, kind: "landmark" },
+    { label: "Rodoviária de Belo Horizonte", sub: "Centro • Terminal Rodoviário", lat: -19.91361, lon: -43.94158, kind: "landmark" },
+    { label: "Estação Barreiro (BHBus)", sub: "Terminal MOVE • Barreiro", lat: -19.97429, lon: -44.02171, kind: "landmark" },
+    { label: "Estação Pampulha (MOVE)", sub: "Terminal MOVE • Av. Antônio Carlos", lat: -19.84355, lon: -43.96732, kind: "landmark" },
+    { label: "Estação Venda Nova (MOVE)", sub: "Terminal MOVE • Venda Nova", lat: -19.81412, lon: -43.96095, kind: "landmark" },
+    { label: "Estação Vilarinho (MOVE / Metrô)", sub: "Terminal Integrado • Venda Nova", lat: -19.82195, lon: -43.94692, kind: "landmark" },
+    { label: "Estação São Gabriel (MOVE / Metrô)", sub: "Terminal Integrado • Nordeste", lat: -19.86552, lon: -43.92882, kind: "landmark" },
+    { label: "Estação Diamante (BHBus)", sub: "Terminal Integrado • Barreiro", lat: -19.99275, lon: -44.01851, kind: "landmark" },
+    { label: "BH Shopping", sub: "Belvedere • BR-356", lat: -19.97412, lon: -43.94565, kind: "landmark" },
+    { label: "UFMG — Campus Pampulha", sub: "Av. Antônio Carlos • Pampulha", lat: -19.86912, lon: -43.96658, kind: "landmark" },
+    { label: "Hospital João XXIII / Santa Efigênia", sub: "Av. Prof. Alfredo Balena • Área Hospitalar", lat: -19.92425, lon: -43.92615, kind: "landmark" },
+    { label: "Praça da Estação (Metrô Central)", sub: "Centro • Av. dos Andradas", lat: -19.91638, lon: -43.93448, kind: "landmark" },
+  ];
+
+  let routeGeocodeTimer = null;
+
+  function searchLocalPlaces(query) {
+    const q = normalizeText(query);
+    if (!q || q.length < 2) return [];
+    const results = [];
+    const seen = new Set();
+
+    const pushItem = (item) => {
+      const k = normalizeText(item.label);
+      if (seen.has(k)) return;
+      seen.add(k);
+      results.push(item);
+    };
+
+    // 1. Marcos e estações de BH
+    for (const lm of BH_LANDMARKS) {
+      if (normalizeText(`${lm.label} ${lm.sub}`).includes(q)) {
+        pushItem(lm);
+      }
+    }
+
+    // 2. Catálogo Explore BH (18 turismo + 50 bares/restaurantes)
+    if (state.exploreData && Array.isArray(state.exploreData.places)) {
+      for (const p of state.exploreData.places) {
+        const hay = normalizeText(`${p.name} ${p.neighborhood} ${p.region} ${p.address} ${p.category}`);
+        if (hay.includes(q)) {
+          const icon = p.type === "turismo" ? "🏛️" : p.type === "bar" ? "🍻" : "🍽️";
+          pushItem({
+            label: p.name,
+            sub: `${icon} ${p.neighborhood} • ${p.address}`,
+            lat: p.lat,
+            lon: p.lon,
+            kind: p.type,
+          });
+        }
+        if (results.length >= 10) break;
+      }
+    }
+
+    // 3. Ruas e pontos do índice SUMOB/BHTrans (offline!)
+    if (state.stopsCatalog && results.length < 10) {
+      for (let i = 0; i < state.stopsCatalog.length; i++) {
+        const s = state.stopsCatalog[i];
+        if (s.norm.includes(q)) {
+          pushItem(s);
+          if (results.length >= 10) break;
+        }
+      }
+    }
+
+    return results.slice(0, 8);
+  }
+
+  function renderRouteAutocomplete(containerEl, items, targetField) {
+    if (!containerEl) return;
+    if (!items.length) {
+      containerEl.classList.add("hidden");
+      containerEl.innerHTML = "";
+      return;
+    }
+    containerEl.innerHTML = items
+      .map(
+        (it, idx) => `
+        <button class="route-ac-item" type="button" data-ac-field="${targetField}" data-ac-idx="${idx}">
+          <span class="route-ac-title">${escapeHtml(it.label)}</span>
+          <span class="route-ac-sub">${escapeHtml(it.sub || "")}</span>
+        </button>
+      `
+      )
+      .join("");
+    containerEl._acItems = items;
+    containerEl.classList.remove("hidden");
+  }
+
+  function handleRouteInput(field, rawValue) {
+    const container = field === "origin" ? el.routeOriginResults : el.routeDestResults;
+    if (field === "origin") state.routeOrigin = null;
+    else state.routeDest = null;
+
+    const localItems = searchLocalPlaces(rawValue);
+    renderRouteAutocomplete(container, localItems, field);
+
+    if (routeGeocodeTimer) clearTimeout(routeGeocodeTimer);
+    if (String(rawValue || "").trim().length >= 4 && window.MEUBUSAO_GEO) {
+      routeGeocodeTimer = setTimeout(async () => {
+        const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(rawValue);
+        if (!remote.length) return;
+        const inputEl = field === "origin" ? el.routeOriginInput : el.routeDestInput;
+        if (!inputEl || inputEl.value !== rawValue) return;
+        const merged = [...localItems];
+        const seen = new Set(merged.map((m) => normalizeText(m.label)));
+        for (const r of remote) {
+          if (!seen.has(normalizeText(r.label))) {
+            merged.push(r);
+            seen.add(normalizeText(r.label));
+          }
+        }
+        renderRouteAutocomplete(container, merged.slice(0, 8), field);
+      }, 450);
+    }
+  }
+
+  async function resolvePlaceFromInput(field) {
+    const existing = field === "origin" ? state.routeOrigin : state.routeDest;
+    if (existing && Number.isFinite(existing.lat) && Number.isFinite(existing.lon)) {
+      return existing;
+    }
+    const inputEl = field === "origin" ? el.routeOriginInput : el.routeDestInput;
+    const raw = inputEl ? inputEl.value.trim() : "";
+    if (!raw) return null;
+
+    const local = searchLocalPlaces(raw);
+    if (local.length > 0) {
+      const picked = local[0];
+      if (field === "origin") state.routeOrigin = picked;
+      else state.routeDest = picked;
+      inputEl.value = picked.label;
+      return picked;
+    }
+    if (window.MEUBUSAO_GEO) {
+      const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(raw);
+      if (remote.length > 0) {
+        const picked = remote[0];
+        if (field === "origin") state.routeOrigin = picked;
+        else state.routeDest = picked;
+        inputEl.value = picked.label;
+        return picked;
+      }
+    }
+    return null;
+  }
+
+  async function captureOriginGps(autoPlanIfDestReady = true) {
+    if (!window.MEUBUSAO_GEO || !el.btnRouteUseGps) return false;
+    el.btnRouteUseGps.disabled = true;
+    el.btnRouteUseGps.textContent = "🛰️...";
+    try {
+      const pos = await window.MEUBUSAO_GEO.requestUserLocation();
+      state.routeOrigin = {
+        label: "📍 Minha localização atual (GPS)",
+        lat: pos.lat,
+        lon: pos.lon,
+      };
+      if (el.routeOriginInput) el.routeOriginInput.value = state.routeOrigin.label;
+      if (el.routeOriginResults) el.routeOriginResults.classList.add("hidden");
+      if (autoPlanIfDestReady && state.routeDest) {
+        await runRoutePlanner();
+      }
+      return true;
+    } catch (err) {
+      if (el.routeResults) {
+        el.routeResults.innerHTML = `<div class="empty-state">${escapeHtml(err.message || "GPS indisponível.")}<br/><small>Você também pode digitar sua rua, bairro ou estação no campo <strong>Origem</strong> acima (ex: Praça Sete, Estação Barreiro).</small></div>`;
+      }
+      return false;
+    } finally {
+      el.btnRouteUseGps.disabled = false;
+      el.btnRouteUseGps.textContent = "📍 Meu GPS";
+    }
+  }
+
+  async function runRoutePlanner() {
+    if (!el.routeResults || !window.MEUBUSAO_GEO) return;
+    el.routeOriginResults.classList.add("hidden");
+    el.routeDestResults.classList.add("hidden");
+
+    if (el.btnPlanRoute) {
+      el.btnPlanRoute.disabled = true;
+      el.btnPlanRoute.textContent = "Calculando melhores linhas...";
+    }
+    el.routeResults.innerHTML = `<div class="loading-box">Analisando 326 linhas e 9.757 pontos oficiais da SUMOB/BHTrans...</div>`;
+
+    try {
+      await Promise.all([loadExploreData().catch(() => null), loadStopsIndex()]);
+      const origin = await resolvePlaceFromInput("origin");
+      const dest = await resolvePlaceFromInput("dest");
+
+      if (!origin) {
+        el.routeResults.innerHTML = `<div class="empty-state">Informe a <strong>Origem</strong> (toque em <strong>📍 Meu GPS</strong> ou digite uma rua, bairro ou estação de BH).</div>`;
+        return;
+      }
+      if (!dest) {
+        el.routeResults.innerHTML = `<div class="empty-state">Informe o <strong>Destino</strong> (ex.: Praça da Liberdade, Mercado Central, um bar ou endereço em BH).</div>`;
+        return;
+      }
+
+      const plan = window.MEUBUSAO_GEO.planBusRoutes(state.stopsIndex, origin, dest);
+      const gmapsTransitUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${dest.lat},${dest.lon}&travelmode=transit`;
+
+      if (!plan.direct.length && !plan.transfers.length) {
+        el.routeResults.innerHTML = `
+          <div class="empty-state">
+            Não encontramos rota direta ou com 1 baldeação a pé (até ${plan.originRadius} m) entre <strong>${escapeHtml(origin.label)}</strong> e <strong>${escapeHtml(dest.label)}</strong>.
+            <div style="margin-top:10px;">
+              <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">🗺️ Ver rotas alternativas no Google Maps ↗</a>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const parts = [];
+
+      if (plan.direct.length > 0) {
+        parts.push(`<div class="route-section-title">🟢 Ônibus Diretos (${plan.direct.length} ${plan.direct.length === 1 ? "opção" : "opções"} — sem baldeação)</div>`);
+        plan.direct.forEach((opt) => {
+          const pillCls = opt.is_suplementar ? "suplementar" : opt.color === "BED000" ? "move-bus" : "";
+          const modeTxt = opt.mode_label && opt.mode_label !== "Principal" ? ` • ${opt.mode_label}` : "";
+          parts.push(`
+            <div class="route-result-card is-direct">
+              <div class="route-result-head">
+                <div class="route-badges-row">
+                  <span class="line-pill ${pillCls}">${escapeHtml(opt.short_name)}</span>
+                  <span class="route-type-tag direct">1 ônibus direto</span>
+                </div>
+                <span class="route-time-pill">~${opt.total_min} min</span>
+              </div>
+              <div style="font-size:0.84rem;font-weight:800;color:var(--text-primary);margin-bottom:6px;">
+                ${escapeHtml(opt.long_name)}${escapeHtml(modeTxt)}
+              </div>
+              <div class="route-steps-list">
+                <div class="route-step">
+                  <span class="route-step-ico">🚶</span>
+                  <span>Caminhe <strong>${opt.board_dist_m} m</strong> (~${opt.board_walk_min} min) até <strong>${escapeHtml(opt.board_stop)}</strong></span>
+                </div>
+                <div class="route-step">
+                  <span class="route-step-ico">🚌</span>
+                  <span>Pegue a linha <strong>${escapeHtml(opt.short_name)}</strong> (${opt.stops_between} paradas, ~${opt.bus_min} min de viagem)</span>
+                </div>
+                <div class="route-step">
+                  <span class="route-step-ico">📍</span>
+                  <span>Desça em <strong>${escapeHtml(opt.alight_stop)}</strong> e caminhe <strong>${opt.alight_dist_m} m</strong> (~${opt.alight_walk_min} min) até o destino</span>
+                </div>
+              </div>
+              <div class="route-card-actions">
+                <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(opt.short_name)}" data-open-line-dir="${escapeHtml(opt.direction_key)}">
+                  Ver horários da ${escapeHtml(opt.short_name)} agora
+                </button>
+                <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+              </div>
+            </div>
+          `);
+        });
+      }
+
+      if (plan.transfers.length > 0) {
+        parts.push(`<div class="route-section-title">🟠 Com 1 Baldeação (${plan.transfers.length} ${plan.transfers.length === 1 ? "combinação" : "combinações"})</div>`);
+        plan.transfers.forEach((tr) => {
+          const p1 = tr.leg1.is_suplementar ? "suplementar" : tr.leg1.color === "BED000" ? "move-bus" : "";
+          const p2 = tr.leg2.is_suplementar ? "suplementar" : tr.leg2.color === "BED000" ? "move-bus" : "";
+          parts.push(`
+            <div class="route-result-card is-transfer">
+              <div class="route-result-head">
+                <div class="route-badges-row">
+                  <span class="line-pill ${p1}">${escapeHtml(tr.leg1.short_name)}</span>
+                  <span style="font-weight:800;color:#64748B;">→</span>
+                  <span class="line-pill ${p2}">${escapeHtml(tr.leg2.short_name)}</span>
+                  <span class="route-type-tag transfer">1 baldeação</span>
+                </div>
+                <span class="route-time-pill">~${tr.total_min} min</span>
+              </div>
+              <div class="route-steps-list">
+                <div class="route-step">
+                  <span class="route-step-ico">1️⃣</span>
+                  <span>Embarque na linha <strong>${escapeHtml(tr.leg1.short_name)}</strong> em <strong>${escapeHtml(tr.leg1.board_stop)}</strong> (${tr.leg1.board_dist_m} m a pé • ~${tr.leg1.bus_min} min)</span>
+                </div>
+                <div class="transfer-connector">
+                  🔄 Faça baldeação em: ${escapeHtml(tr.transfer_stop)}
+                </div>
+                <div class="route-step">
+                  <span class="route-step-ico">2️⃣</span>
+                  <span>Pegue a linha <strong>${escapeHtml(tr.leg2.short_name)}</strong> até <strong>${escapeHtml(tr.leg2.alight_stop)}</strong> (~${tr.leg2.bus_min} min • ${tr.leg2.alight_dist_m} m até o destino)</span>
+                </div>
+              </div>
+              <div class="route-card-actions">
+                <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(tr.leg1.short_name)}" data-open-line-dir="${escapeHtml(tr.leg1.direction_key)}">
+                  Horários ${escapeHtml(tr.leg1.short_name)}
+                </button>
+                <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(tr.leg2.short_name)}" data-open-line-dir="${escapeHtml(tr.leg2.direction_key)}">
+                  Horários ${escapeHtml(tr.leg2.short_name)}
+                </button>
+                <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+              </div>
+            </div>
+          `);
+        });
+      }
+
+      el.routeResults.innerHTML = parts.join("");
+    } catch {
+      el.routeResults.innerHTML = `<div class="empty-state">Não foi possível calcular a rota agora. Tente novamente em instantes.</div>`;
+    } finally {
+      if (el.btnPlanRoute) {
+        el.btnPlanRoute.disabled = false;
+        el.btnPlanRoute.textContent = "🚌 Descobrir quais ônibus pegar";
+      }
+    }
+  }
+
+  /* ---- Perto de Mim (GPS 300 m / 500 m) ---- */
+
+  async function renderNearbyResults(lat, lon, locationLabel) {
+    if (!el.nearbyResults || !window.MEUBUSAO_GEO) return;
+    el.nearbyResults.innerHTML = `<div class="loading-box">Procurando pontos e linhas a até ${state.nearbyRadius} m...</div>`;
+    try {
+      await loadStopsIndex();
+      state.nearbyCoords = { lat, lon, label: locationLabel };
+      const { stops, lines } = window.MEUBUSAO_GEO.findNearbyStopsAndLines(
+        state.stopsIndex,
+        lat,
+        lon,
+        state.nearbyRadius
+      );
+
+      if (!stops.length) {
+        el.nearbyResults.innerHTML = `
+          <div class="empty-state">
+            Nenhum ponto de ônibus da SUMOB/BHTrans encontrado em um raio de <strong>${state.nearbyRadius} m</strong> de <strong>${escapeHtml(locationLabel)}</strong>.<br/>
+            <small>Experimente aumentar o raio para <strong>500 m</strong> acima ou testar um ponto em Belo Horizonte.</small>
+          </div>
+        `;
+        return;
+      }
+
+      const summaryChips = lines
+        .slice(0, 30)
+        .map((l) => {
+          const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
+          return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}">${escapeHtml(l.short_name)} <span style="font-weight:600;opacity:0.75;">(${l.dist_m}m)</span></button>`;
+        })
+        .join("");
+
+      const stopsHtml = stops
+        .map((st) => {
+          const chips = st.lines
+            .map((l) => {
+              const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
+              return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}">${escapeHtml(l.short_name)}</button>`;
+            })
+            .join("");
+          return `
+            <div class="nearby-stop-card">
+              <div class="nearby-stop-head">
+                <div class="nearby-stop-title">🚏 ${escapeHtml(st.stop_name)}</div>
+                <span class="nearby-dist-pill">${st.dist_m} m • ~${st.walk_min} min</span>
+              </div>
+              <div class="nearby-line-chips">${chips}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      el.nearbyResults.innerHTML = `
+        <div class="nearby-stop-card" style="border-left:4px solid #0E9F6E;">
+          <div class="nearby-stop-head">
+            <div class="nearby-stop-title">📍 ${escapeHtml(locationLabel)}</div>
+            <span class="nearby-dist-pill">${lines.length} linhas</span>
+          </div>
+          <div style="font-size:0.76rem;color:var(--text-secondary);margin-bottom:8px;">
+            Toque em qualquer linha abaixo para abrir o próximo horário agora:
+          </div>
+          <div class="nearby-line-chips">${summaryChips}</div>
+        </div>
+        <div class="route-section-title">Pontos de ônibus mais próximos (${stops.length})</div>
+        ${stopsHtml}
+      `;
+    } catch {
+      el.nearbyResults.innerHTML = `<div class="empty-state">Erro ao carregar índice de paradas. Tente novamente.</div>`;
+    }
+  }
+
+  /* ---- Explore BH de Ônibus (18 pontos turísticos + 50 bares/restaurantes) ---- */
+
+  function renderExploreList() {
+    if (!el.exploreList || !state.exploreData) return;
+    const places = state.exploreData.places || [];
+    const q = normalizeText(state.exploreFilter.query);
+    const typeF = state.exploreFilter.type;
+    const regionF = state.exploreFilter.region;
+
+    const filtered = places.filter((p) => {
+      if (typeF !== "all" && p.type !== typeF) return false;
+      if (regionF !== "all" && p.region !== regionF) return false;
+      if (q) {
+        const hay = normalizeText(
+          `${p.name} ${p.neighborhood} ${p.region} ${p.category} ${p.specialty} ${p.description} ${p.address}`
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      el.exploreList.innerHTML = `<div class="empty-state">Nenhum local encontrado com esses filtros. Tente limpar a busca ou mudar a região.</div>`;
+      return;
+    }
+
+    const typeLabel = {
+      turismo: "🏛️ Turismo",
+      bar: "🍻 Bar / Boteco",
+      restaurante: "🍽️ Restaurante",
+    };
+
+    el.exploreList.innerHTML = filtered
+      .map((p) => {
+        const linesHtml = (p.nearby_lines || [])
+          .slice(0, 8)
+          .map((l) => {
+            const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
+            return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}" data-open-line-dir="${escapeHtml(l.direction_key || "")}" title="${escapeHtml(l.long_name)} — descer em ${escapeHtml(l.stop_name)} (${l.dist_m}m)">🚌 ${escapeHtml(l.short_name)} <span style="opacity:0.7;font-weight:600;">(${l.dist_m}m)</span></button>`;
+          })
+          .join("");
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+        return `
+          <article class="explore-card">
+            <div class="explore-card-top">
+              <span class="explore-badge ${escapeHtml(p.type)}">${typeLabel[p.type] || p.category}</span>
+              <span class="explore-neighborhood">${escapeHtml(p.neighborhood)} • ${escapeHtml(p.price_tier || "")}</span>
+            </div>
+            <h3 class="explore-title">${escapeHtml(p.name)}</h3>
+            <p class="explore-desc">${escapeHtml(p.description)}</p>
+            <div class="explore-meta-line">
+              <strong>Destaque:</strong> ${escapeHtml(p.specialty)}<br/>
+              <strong>Horário:</strong> ${escapeHtml(p.hours)} • ${escapeHtml(p.address)}
+            </div>
+            <div class="explore-lines-title">Linhas que passam pertinho (toque para ver horários):</div>
+            <div class="nearby-line-chips">${linesHtml}</div>
+            <div class="explore-actions">
+              <button class="btn-explore-route" type="button" data-explore-go="${escapeHtml(p.id)}">
+                🧭 Como chegar da minha localização
+              </button>
+              <a class="btn-route-gmaps" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">Mapa ↗</a>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  async function openRouteToExplorePlace(placeId) {
+    await Promise.all([loadExploreData().catch(() => null), loadStopsIndex().catch(() => null)]);
+    const places = (state.exploreData && state.exploreData.places) || [];
+    const place = places.find((p) => p.id === placeId);
+    if (!place) return;
+
+    await showAppMode("route");
+    state.routeDest = {
+      label: place.name,
+      sub: `${place.neighborhood} • ${place.address}`,
+      lat: place.lat,
+      lon: place.lon,
+    };
+    if (el.routeDestInput) el.routeDestInput.value = place.name;
+
+    if (state.routeOrigin) {
+      await runRoutePlanner();
+    } else {
+      const ok = await captureOriginGps(true);
+      if (!ok && el.routeOriginInput) {
+        el.routeOriginInput.focus();
+      }
+    }
+  }
+
+  function bindV15Events() {
+    // Barra de modos no topo (Linhas | Como Chegar | Perto 300m | Explore BH)
+    if (el.appModeNav) {
+      el.appModeNav.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-app-mode]");
+        if (!btn) return;
+        showAppMode(btn.dataset.appMode);
+      });
+    }
+
+    // Botão Compartilhar 1 toque no WhatsApp / Android Share
+    if (el.btnShareNextBus) {
+      el.btnShareNextBus.addEventListener("click", () => {
+        if (!state.lastNextBusShare || !window.MEUBUSAO_SHARE) return;
+        window.MEUBUSAO_SHARE.shareBusTime(state.lastNextBusShare);
+      });
+    }
+
+    // Botão GPS Ao Vivo da Frota PBH no Mapa
+    if (el.btnLiveBusGps) {
+      el.btnLiveBusGps.addEventListener("click", toggleLiveBusGps);
+    }
+
+    // Como Chegar — inputs, GPS, inverter, chips rápidos e botão calcular
+    if (el.routeOriginInput) {
+      el.routeOriginInput.addEventListener("input", (e) => handleRouteInput("origin", e.target.value));
+    }
+    if (el.routeDestInput) {
+      el.routeDestInput.addEventListener("input", (e) => handleRouteInput("dest", e.target.value));
+    }
+
+    const bindAcClick = (containerEl, field) => {
+      if (!containerEl) return;
+      containerEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-ac-idx]");
+        if (!btn || !containerEl._acItems) return;
+        const picked = containerEl._acItems[Number(btn.dataset.acIdx)];
+        if (!picked) return;
+        if (field === "origin") {
+          state.routeOrigin = picked;
+          if (el.routeOriginInput) el.routeOriginInput.value = picked.label;
+        } else {
+          state.routeDest = picked;
+          if (el.routeDestInput) el.routeDestInput.value = picked.label;
+        }
+        containerEl.classList.add("hidden");
+      });
+    };
+    bindAcClick(el.routeOriginResults, "origin");
+    bindAcClick(el.routeDestResults, "dest");
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".route-field-group")) {
+        if (el.routeOriginResults) el.routeOriginResults.classList.add("hidden");
+        if (el.routeDestResults) el.routeDestResults.classList.add("hidden");
+      }
+    });
+
+    if (el.btnRouteUseGps) {
+      el.btnRouteUseGps.addEventListener("click", () => captureOriginGps(true));
+    }
+    if (el.btnRouteSwap) {
+      el.btnRouteSwap.addEventListener("click", () => {
+        const tmp = state.routeOrigin;
+        state.routeOrigin = state.routeDest;
+        state.routeDest = tmp;
+        const origTxt = el.routeOriginInput ? el.routeOriginInput.value : "";
+        const destTxt = el.routeDestInput ? el.routeDestInput.value : "";
+        if (el.routeOriginInput) el.routeOriginInput.value = destTxt;
+        if (el.routeDestInput) el.routeDestInput.value = origTxt;
+      });
+    }
+    if (el.btnPlanRoute) {
+      el.btnPlanRoute.addEventListener("click", runRoutePlanner);
+    }
+    if (el.routeQuickDests) {
+      el.routeQuickDests.addEventListener("click", async (e) => {
+        const chip = e.target.closest("[data-quick-dest]");
+        if (!chip) return;
+        await Promise.all([loadExploreData().catch(() => null), loadStopsIndex().catch(() => null)]);
+        const place = ((state.exploreData && state.exploreData.places) || []).find(
+          (p) => p.id === chip.dataset.quickDest
+        );
+        if (!place) return;
+        state.routeDest = { label: place.name, lat: place.lat, lon: place.lon };
+        if (el.routeDestInput) el.routeDestInput.value = place.name;
+        if (state.routeOrigin) runRoutePlanner();
+      });
+    }
+    if (el.routeResults) {
+      el.routeResults.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-open-line-code]");
+        if (!btn) return;
+        openLine(btn.dataset.openLineCode, true, btn.dataset.openLineDir || null);
+      });
+    }
+
+    // Perto de Mim — GPS, raio 300m/500m, presets de BH e clique nas linhas
+    if (el.btnNearbyLocate) {
+      el.btnNearbyLocate.addEventListener("click", async () => {
+        if (!window.MEUBUSAO_GEO) return;
+        el.btnNearbyLocate.disabled = true;
+        el.btnNearbyLocate.textContent = "🛰️ Buscando sua localização GPS...";
+        try {
+          const pos = await window.MEUBUSAO_GEO.requestUserLocation();
+          await renderNearbyResults(pos.lat, pos.lon, "Minha localização atual (GPS)");
+        } catch (err) {
+          if (el.nearbyResults) {
+            el.nearbyResults.innerHTML = `<div class="empty-state">${escapeHtml(err.message || "Não foi possível obter GPS.")}<br/><small>Você também pode tocar em um ponto de BH acima (Praça Sete, Savassi, Pampulha ou Barreiro) para testar.</small></div>`;
+          }
+        } finally {
+          el.btnNearbyLocate.disabled = false;
+          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${state.nearbyRadius} m)`;
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-radius]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.nearbyRadius = Number(btn.dataset.radius || 300);
+        document.querySelectorAll("[data-radius]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (el.btnNearbyLocate) {
+          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${state.nearbyRadius} m)`;
+        }
+        if (state.nearbyCoords) {
+          renderNearbyResults(state.nearbyCoords.lat, state.nearbyCoords.lon, state.nearbyCoords.label);
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-nearby-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const parts = String(btn.dataset.nearbyPreset || "").split(",");
+        if (parts.length < 3) return;
+        const lat = parseFloat(parts[0]);
+        const lon = parseFloat(parts[1]);
+        const label = parts.slice(2).join(",");
+        renderNearbyResults(lat, lon, label);
+      });
+    });
+
+    if (el.nearbyResults) {
+      el.nearbyResults.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-open-line-code]");
+        if (!btn) return;
+        openLine(btn.dataset.openLineCode, true);
+      });
+    }
+
+    // Explore BH — busca, tipo, região, clique nas linhas e botão "Como chegar"
+    if (el.exploreSearchInput) {
+      el.exploreSearchInput.addEventListener("input", (e) => {
+        state.exploreFilter.query = e.target.value;
+        renderExploreList();
+      });
+    }
+    document.querySelectorAll("[data-explore-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.exploreFilter.type = btn.dataset.exploreType || "all";
+        document.querySelectorAll("[data-explore-type]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderExploreList();
+      });
+    });
+    if (el.exploreRegionSelect) {
+      el.exploreRegionSelect.addEventListener("change", (e) => {
+        state.exploreFilter.region = e.target.value || "all";
+        renderExploreList();
+      });
+    }
+    if (el.exploreList) {
+      el.exploreList.addEventListener("click", (e) => {
+        const goBtn = e.target.closest("[data-explore-go]");
+        if (goBtn) {
+          openRouteToExplorePlace(goBtn.dataset.exploreGo);
+          return;
+        }
+        const lineBtn = e.target.closest("[data-open-line-code]");
+        if (lineBtn) {
+          openLine(lineBtn.dataset.openLineCode, true, lineBtn.dataset.openLineDir || null);
+        }
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
   async function init() {
     bindEvents();
+    bindV15Events();
     bindBillingEvents();
     syncBillingFromNative();
     initWebAdSenseBanner();
@@ -2832,6 +3880,19 @@
     startLiveTimers();
     setInterval(checkWebAlarmsTick, 10000);
     await Promise.all([fetchStatus(), fetchAllLines()]);
+
+    // Atualização silenciosa em segundo plano (Android/Estático) sem travar a abertura do app
+    if (state.staticMode && window.MEUBUSAO_LIVE_SYNC) {
+      const localVer = state.serverMeta && state.serverMeta.feed_version;
+      window.MEUBUSAO_LIVE_SYNC.checkSilentUpdate(localVer, false).then(async (res) => {
+        if (res && res.updated) {
+          state._initialStatus = null;
+          state.exploreData = null;
+          state.stopsIndex = null;
+          await Promise.all([fetchStatus(), fetchAllLines()]);
+        }
+      });
+    }
 
     // Se abriu com ?linha=51 na URL (ou via clique na notificação push do Android!), abre direto!
     // Caso contrário, se o usuário fixou linha(s) para a tela principal, abre direto a 1ª linha marcada!

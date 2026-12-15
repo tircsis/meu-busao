@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://appassets.androidplatform.net https://tircsis.github.io https://nominatim.openstreetmap.org https://temporeal.pbh.gov.br https://dados.pbh.gov.br https://maps.googleapis.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="theme-color" content="#0B3D60" />
   <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, itinerário completo e trajeto no Google Maps das linhas da SUMOB/BHTrans em Belo Horizonte." />
   <title>Meu Busão — Horários e Itinerários BH (SUMOB/BHTrans)</title>
@@ -88,6 +88,14 @@
         <!-- Sugestões instantâneas ao digitar com uma linha aberta -->
         <div id="search-dropdown" class="search-dropdown hidden" role="listbox" aria-label="Sugestões de linhas"></div>
       </div>
+
+      <!-- Barra de Navegação Principal v1.5 (1 toque para qualquer modo) -->
+      <nav id="app-mode-nav" class="app-mode-nav" role="tablist" aria-label="Modos do Meu Busão">
+        <button class="app-mode-btn active" data-app-mode="browser" type="button">🚌 Linhas</button>
+        <button class="app-mode-btn mode-cta" data-app-mode="route" type="button">🧭 Como Ir</button>
+        <button class="app-mode-btn" data-app-mode="nearby" type="button">📍 Perto</button>
+        <button class="app-mode-btn" data-app-mode="explore" type="button">🗺️ Explore</button>
+      </nav>
     </header>
 
     <!-- Banner de horário simulado (quando o usuário testa outro horário) -->
@@ -243,6 +251,9 @@
             <button class="day-btn" data-day="domingo" type="button">Dom / Feriado</button>
           </div>
 
+          <!-- Aviso automático quando hoje é feriado nacional ou municipal em BH -->
+          <div id="holiday-banner" class="holiday-banner hidden" role="status"></div>
+
           <!-- CARD DE DESTAQUE DO HORÁRIO EXATO DO MOMENTO -->
           <div id="next-bus-card" class="next-bus-card">
             <div class="next-bus-top">
@@ -254,9 +265,14 @@
                 <span class="next-bus-time" id="next-bus-time">--:--</span>
                 <span class="next-bus-subinfo" id="next-bus-subinfo">Calculando horário vigente...</span>
               </div>
-              <button id="btn-jump-current" class="jump-now-btn" type="button">
-                Ver na grade ↓
-              </button>
+              <div class="next-bus-actions">
+                <button id="btn-jump-current" class="jump-now-btn" type="button">
+                  Ver na grade ↓
+                </button>
+                <button id="btn-share-next-bus" class="share-wa-btn" type="button" title="Compartilhar horário no WhatsApp" aria-label="Compartilhar horário no WhatsApp">
+                  <span>Compartilhar</span>
+                </button>
+              </div>
             </div>
             <div class="interval-progress-wrap" id="interval-progress-wrap">
               <div class="interval-progress-bar">
@@ -321,10 +337,14 @@
                 <button class="map-mode-btn" data-map-mode="gmaps-embed" type="button">Google Maps</button>
               </div>
               <div class="map-layer-actions" id="interactive-layer-controls">
+                <button id="btn-live-bus-gps" class="layer-chip layer-chip-live" type="button" title="Mostrar ônibus em tempo real (GPS PBH)">🚌 Ao vivo</button>
                 <button id="btn-layer-toggle" class="layer-chip" type="button" title="Alternar Mapa / Satélite">Satélite</button>
                 <button id="btn-fit-route" class="layer-chip" type="button" title="Centralizar trajeto completo">Ajustar</button>
               </div>
             </div>
+
+            <!-- Status dos veículos ao vivo (GPS PBH) -->
+            <div id="live-bus-status" class="live-bus-status hidden" role="status"></div>
 
             <!-- Container do Mapa Interativo (Google Maps JS API se configurado, ou Leaflet com polilinha oficial) -->
             <div id="interactive-map-wrap" class="map-viewport-wrap">
@@ -333,6 +353,7 @@
                 <span class="mleg"><i class="mleg-start"></i>Início</span>
                 <span class="mleg"><i class="mleg-line"></i>Trajeto</span>
                 <span class="mleg"><i class="mleg-end"></i>Fim</span>
+                <span class="mleg hidden" id="mleg-live-wrap"><i class="mleg-live"></i>Ônibus GPS</span>
               </div>
             </div>
 
@@ -359,6 +380,126 @@
           </div>
         </div>
       </section>
+
+      <!-- VISÃO 3: PLANEJADOR "COMO CHEGAR" (ORIGEM GPS -> DESTINO: QUAIS LINHAS PEGAR) -->
+      <section id="view-route-planner" class="view-section hidden">
+        <div class="feature-card">
+          <div class="feature-card-head">
+            <div>
+              <h2>🧭 Como Chegar de Ônibus</h2>
+              <p>Use sua localização atual ou digite origem e destino em Belo Horizonte para ver exatamente quais linhas pegar.</p>
+            </div>
+          </div>
+
+          <div class="route-form">
+            <div class="route-field-group">
+              <label for="route-origin-input" class="route-label">Origem (onde você está)</label>
+              <div class="route-input-row">
+                <input id="route-origin-input" type="search" class="route-input" placeholder="Toque em 'Meu GPS' ou digite um ponto/rua..." autocomplete="off" />
+                <button id="btn-route-use-gps" class="btn-gps-sm" type="button" title="Usar minha localização atual">📍 Meu GPS</button>
+              </div>
+              <div id="route-origin-results" class="route-autocomplete hidden"></div>
+            </div>
+
+            <div class="route-swap-row">
+              <button id="btn-route-swap" class="btn-swap-route" type="button" title="Inverter origem e destino">⇅ Inverter</button>
+            </div>
+
+            <div class="route-field-group">
+              <label for="route-dest-input" class="route-label">Destino (para onde você vai)</label>
+              <div class="route-input-row">
+                <input id="route-dest-input" type="search" class="route-input" placeholder="Digite rua, bairro, bar ou ponto turístico de BH..." autocomplete="off" />
+              </div>
+              <div id="route-dest-results" class="route-autocomplete hidden"></div>
+            </div>
+
+            <div class="route-quick-dests" id="route-quick-dests">
+              <span class="quick-dest-label">Destinos populares:</span>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-praca-liberdade">Praça da Liberdade</button>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-mercado-central">Mercado Central</button>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-igreja-pampulha">Igrejinha Pampulha</button>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-praca-savassi">Savassi</button>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-mineirao">Mineirão</button>
+              <button class="quick-dest-chip" type="button" data-quick-dest="tur-mercado-novo">Mercado Novo</button>
+            </div>
+
+            <button id="btn-plan-route" class="btn-plan-primary" type="button">
+              🚌 Descobrir quais ônibus pegar
+            </button>
+          </div>
+        </div>
+
+        <div id="route-results" class="route-results-wrap"></div>
+      </section>
+
+      <!-- VISÃO 4: "LINHAS PERTO DE MIM" (GPS OPCIONAL SOB DEMANDA — RAIO 300m) -->
+      <section id="view-nearby" class="view-section hidden">
+        <div class="feature-card">
+          <div class="feature-card-head">
+            <div>
+              <h2>📍 Linhas Perto de Mim</h2>
+              <p>Veja os pontos de ônibus e todas as linhas passando a até <strong>300 m</strong> da sua localização atual.</p>
+            </div>
+          </div>
+
+          <div class="nearby-controls">
+            <button id="btn-nearby-locate" class="btn-plan-primary" type="button">
+              📍 Usar meu GPS agora (300 m)
+            </button>
+            <div class="nearby-radius-row">
+              <span>Raio de busca:</span>
+              <button class="radius-pill active" data-radius="300" type="button">300 m</button>
+              <button class="radius-pill" data-radius="500" type="button">500 m</button>
+            </div>
+            <div class="nearby-preset-row">
+              <span class="quick-dest-label">Ou simule um ponto de BH:</span>
+              <button class="quick-dest-chip" type="button" data-nearby-preset="-19.9191,-43.9386,Praça Sete (Centro)">Praça Sete</button>
+              <button class="quick-dest-chip" type="button" data-nearby-preset="-19.93975,-43.93452,Praça da Savassi">Savassi</button>
+              <button class="quick-dest-chip" type="button" data-nearby-preset="-19.85842,-43.97901,Lagoa da Pampulha">Pampulha</button>
+              <button class="quick-dest-chip" type="button" data-nearby-preset="-19.97429,-44.02171,Estação Barreiro">Barreiro</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="nearby-results" class="nearby-results-wrap"></div>
+      </section>
+
+      <!-- VISÃO 5: "EXPLORE BH DE ÔNIBUS" (18 PONTOS TURÍSTICOS + 50 BARES E RESTAURANTES) -->
+      <section id="view-explore" class="view-section hidden">
+        <div class="feature-card">
+          <div class="feature-card-head">
+            <div>
+              <h2>🗺️ Explore BH de Ônibus</h2>
+              <p id="explore-intro-sub">Pontos turísticos, 50 bares e restaurantes conhecidos de Belo Horizonte com as linhas exatas para chegar de ônibus.</p>
+            </div>
+          </div>
+
+          <div class="explore-filters">
+            <input id="explore-search-input" type="search" class="route-input" placeholder="Buscar bar, restaurante, bairro ou ponto turístico..." autocomplete="off" />
+            <div class="filter-bar explore-type-bar" role="tablist" aria-label="Filtrar tipo de local">
+              <button class="explore-type-pill active" data-explore-type="all" type="button">Todos <span id="explore-count-all">68</span></button>
+              <button class="explore-type-pill" data-explore-type="turismo" type="button">🏛️ Turismo <span id="explore-count-turismo">18</span></button>
+              <button class="explore-type-pill" data-explore-type="bar" type="button">🍻 Bares</button>
+              <button class="explore-type-pill" data-explore-type="restaurante" type="button">🍽️ Restaurantes</button>
+            </div>
+            <div class="explore-region-row">
+              <label for="explore-region-select" class="route-label" style="margin:0;">Região:</label>
+              <select id="explore-region-select" class="select-input">
+                <option value="all">Todas as regiões de BH</option>
+                <option value="Centro & Mercados">Centro & Mercados</option>
+                <option value="Savassi & Lourdes">Savassi & Lourdes</option>
+                <option value="Santa Tereza & Floresta">Santa Tereza & Floresta</option>
+                <option value="Pampulha">Pampulha</option>
+                <option value="Circuito Liberdade">Circuito Liberdade</option>
+                <option value="Mangabeiras & Serra">Mangabeiras & Serra</option>
+                <option value="Outros Bairros">Outros Bairros</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="explore-list" class="explore-list"></div>
+      </section>
     </main>
 
     <footer class="app-footer">
@@ -369,7 +510,7 @@
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
         <span aria-hidden="true"> • </span>
-        <a id="footer-apk-link" href="./download/MeuBusao-v1.4.2-release.apk" download="MeuBusao-v1.4.2-release.apk">Baixar App Android (.apk)</a>
+        <a id="footer-apk-link" href="./download/MeuBusao-v1.5.0-release.apk" download="MeuBusao-v1.5.0-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
   </div>
@@ -553,6 +694,7 @@
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./ads-config.js"></script>
   <script src="./bus-art.js"></script>
+  <script src="./v15-features.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

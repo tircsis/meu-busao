@@ -226,6 +226,18 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             self.handle_lines_list(qs)
             return
 
+        if path == "/api/explore":
+            self.handle_explore()
+            return
+
+        if path == "/api/stops-index":
+            self.handle_stops_index()
+            return
+
+        if path == "/api/realtime":
+            self.handle_realtime(qs)
+            return
+
         m_itin = re.match(r"^/api/lines/([^/]+)/itinerary$", path)
         if m_itin:
             short_name = urllib.parse.unquote(m_itin.group(1)).strip()
@@ -489,6 +501,87 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                 "google_maps": gmaps,
             }
         )
+
+    def handle_explore(self):
+        global _explore_cache
+        if _explore_cache is None:
+            from explore_bh_data import enrich_explore_places
+            conn = get_db()
+            try:
+                places = enrich_explore_places(conn)
+            finally:
+                conn.close()
+            _explore_cache = {
+                "count": len(places),
+                "tourism_count": sum(1 for p in places if p["type"] == "turismo"),
+                "food_count": sum(1 for p in places if p["type"] in ("bar", "restaurante")),
+                "places": places,
+            }
+        self.send_json(_explore_cache)
+
+    def handle_stops_index(self):
+        global _stops_index_cache
+        if _stops_index_cache is None:
+            from explore_bh_data import build_stops_index
+            conn = get_db()
+            try:
+                _stops_index_cache = build_stops_index(conn)
+            finally:
+                conn.close()
+        self.send_json(_stops_index_cache)
+
+    def handle_realtime(self, qs):
+        import urllib.request
+        short_name = (qs.get("linha", [""])[0] or "").strip().upper()
+        suplementar = (qs.get("suplementar", ["0"])[0] or "0").strip() == "1"
+        if not short_name:
+            self.send_json({"available": False, "vehicles": [], "reason": "Linha não informada."})
+            return
+
+        param = "SD" if suplementar else "D"
+        url = f"https://temporeal.pbh.gov.br/?param={param}"
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "MeuBusaoBH/1.5", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+            if not isinstance(data, list):
+                self.send_json({"available": False, "vehicles": [], "reason": "Resposta inesperada da PBH."})
+                return
+            vehicles = []
+            for item in data:
+                nl = str(item.get("NL", "")).strip().upper()
+                if nl == short_name or nl == re.sub(r"[^0-9A-Z]", "", short_name):
+                    lat = item.get("LT")
+                    lon = item.get("LG")
+                    if lat is not None and lon is not None:
+                        vehicles.append({
+                            "id": str(item.get("NV", "")),
+                            "lat": float(lat),
+                            "lon": float(lon),
+                            "speed": float(item.get("VL") or 0),
+                            "direction": str(item.get("SV") or ""),
+                            "hr": str(item.get("HR") or ""),
+                        })
+            self.send_json({
+                "available": True,
+                "source": "PBH / SUMOB Tempo Real",
+                "vehicles": vehicles,
+            })
+        except Exception:
+            self.send_json({
+                "available": False,
+                "source": "PBH / SUMOB Tempo Real",
+                "vehicles": [],
+                "reason": "Feed de tempo real PBH inacessível desta rede no momento (no Android no Brasil o app consulta direto).",
+            })
+
+
+_explore_cache = None
+_stops_index_cache = None
 
 
 def main():

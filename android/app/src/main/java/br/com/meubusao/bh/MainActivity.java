@@ -12,6 +12,7 @@ import android.os.Message;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.Window;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -22,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -31,23 +33,31 @@ import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.MobileAds;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + APP_HOST + "/index.html";
     private static final int REQ_POST_NOTIFICATIONS = 2026;
+    private static final int REQ_LOCATION = 2027;
 
     private WebView webView;
     private View adDividerView;
@@ -55,6 +65,9 @@ public class MainActivity extends AppCompatActivity {
     private AdView adView;
     private BillingManager billingManager;
     private boolean mobileAdsInitialized = false;
+
+    private GeolocationPermissions.Callback pendingGeoCallback = null;
+    private String pendingGeoOrigin = null;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -147,11 +160,38 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean hasLocationPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED
+            || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LOCATION && pendingGeoCallback != null) {
+            boolean granted = false;
+            for (int r : grantResults) {
+                if (r == PackageManager.PERMISSION_GRANTED) {
+                    granted = true;
+                    break;
+                }
+            }
+            GeolocationPermissions.Callback cb = pendingGeoCallback;
+            String orig = pendingGeoOrigin;
+            pendingGeoCallback = null;
+            pendingGeoOrigin = null;
+            cb.invoke(orig, granted, false);
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void configureWebView() {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setGeolocationEnabled(true);
         settings.setDatabaseEnabled(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -165,15 +205,43 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.5");
 
         // Ponte nativa para agendar alarmes + push notifications com sinal sonoro
         webView.addJavascriptInterface(new BusAlarmBridge(), "MeuBusaoAlarm");
         // Ponte nativa para compra única "Versão Sem Anúncios" via Google Play Billing
         webView.addJavascriptInterface(new BillingBridge(), "MeuBusaoBilling");
+        // Ponte nativa para compartilhar horário com 1 toque (WhatsApp e demais apps)
+        webView.addJavascriptInterface(new ShareBridge(), "MeuBusaoShare");
 
         webView.setWebViewClient(new LocalAssetsWebViewClient(getAssets()));
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                // Concede geolocalização sob demanda apenas para o host interno do app
+                if (origin == null || !origin.contains(APP_HOST)) {
+                    callback.invoke(origin, false, false);
+                    return;
+                }
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false);
+                } else {
+                    if (pendingGeoCallback != null) {
+                        pendingGeoCallback.invoke(pendingGeoOrigin, false, false);
+                    }
+                    pendingGeoOrigin = origin;
+                    pendingGeoCallback = callback;
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[]{
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        },
+                        REQ_LOCATION
+                    );
+                }
+            }
+
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 WebView.HitTestResult result = view.getHitTestResult();
@@ -203,6 +271,24 @@ public class MainActivity extends AppCompatActivity {
         if (input == null) return "";
         String cleaned = input.replaceAll("[\\p{Cntrl}&&[^\n\t]]", "").trim();
         return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
+    }
+
+    private class ShareBridge {
+        @JavascriptInterface
+        public void shareText(String text) {
+            final String safeText = sanitizeText(text, 600);
+            if (safeText.isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                    sendIntent.setType("text/plain");
+                    sendIntent.putExtra(Intent.EXTRA_TEXT, safeText);
+                    Intent chooser = Intent.createChooser(sendIntent, "Compartilhar horário do ônibus");
+                    startActivity(chooser);
+                } catch (Exception ignored) {
+                }
+            });
+        }
     }
 
     private class BusAlarmBridge {
@@ -451,7 +537,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class LocalAssetsWebViewClient extends WebViewClient {
+        private static final String PBH_CKAN_LINES_URL =
+            "https://dados.pbh.gov.br/api/3/action/datastore_search?resource_id=b89635c8-9a76-4847-b15e-81266149334d&limit=1000";
+
         private final AssetManager assets;
+        private final Object realtimeLock = new Object();
+        private Map<String, Set<String>> lineToNlMap = null;
+        private long lineMapLoadedAt = 0L;
+        private String cachedFeedD = null;
+        private long cachedFeedDAt = 0L;
+        private String cachedFeedSD = null;
+        private long cachedFeedSDAt = 0L;
 
         LocalAssetsWebViewClient(AssetManager assets) {
             this.assets = assets;
@@ -488,6 +584,11 @@ public class MainActivity extends AppCompatActivity {
                 return notFound();
             }
 
+            // Proxy nativo de Tempo Real GPS da PBH (bypassa CORS do navegador no celular no Brasil)
+            if ("/api/realtime".equals(path)) {
+                return handlePbhRealtime(uri);
+            }
+
             String assetPath = "www" + (path.startsWith("/") ? path : "/" + path);
             try {
                 InputStream is = assets.open(assetPath);
@@ -498,6 +599,181 @@ public class MainActivity extends AppCompatActivity {
                 return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, is);
             } catch (IOException e) {
                 return notFound();
+            }
+        }
+
+        private WebResourceResponse jsonResponse(String jsonBody) {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(
+                "application/json",
+                "UTF-8",
+                200,
+                "OK",
+                headers,
+                new ByteArrayInputStream(jsonBody.getBytes(StandardCharsets.UTF_8))
+            );
+        }
+
+        private String httpGetText(String urlStr, int timeoutMs) throws IOException {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(timeoutMs);
+                conn.setReadTimeout(timeoutMs);
+                conn.setRequestProperty("User-Agent", "MeuBusaoBH/1.5 (Android)");
+                conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new IOException("HTTP " + code);
+                }
+                try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
+                )) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    return sb.toString();
+                }
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }
+
+        private Map<String, Set<String>> getLineToNlDictionary() {
+            long now = System.currentTimeMillis();
+            synchronized (realtimeLock) {
+                if (lineToNlMap != null && (now - lineMapLoadedAt) < 24L * 60L * 60L * 1000L) {
+                    return lineToNlMap;
+                }
+            }
+            Map<String, Set<String>> built = new HashMap<>();
+            try {
+                String raw = httpGetText(PBH_CKAN_LINES_URL, 6000);
+                JSONObject root = new JSONObject(raw);
+                JSONObject result = root.optJSONObject("result");
+                JSONArray records = result != null ? result.optJSONArray("records") : null;
+                if (records != null) {
+                    for (int i = 0; i < records.length(); i++) {
+                        JSONObject rec = records.optJSONObject(i);
+                        if (rec == null) continue;
+                        String linha = rec.optString("Linha", "").trim().toUpperCase(Locale.ROOT);
+                        String nl = rec.optString("NumeroLinha", "").trim().toUpperCase(Locale.ROOT);
+                        if (!linha.isEmpty() && !nl.isEmpty()) {
+                            String norm = linha.replaceAll("[^0-9A-Z]", "");
+                            Set<String> set = built.get(norm);
+                            if (set == null) {
+                                set = new HashSet<>();
+                                built.put(norm, set);
+                            }
+                            set.add(nl);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            synchronized (realtimeLock) {
+                if (!built.isEmpty()) {
+                    lineToNlMap = built;
+                    lineMapLoadedAt = now;
+                }
+                return lineToNlMap != null ? lineToNlMap : built;
+            }
+        }
+
+        private String fetchPbhRealtimeFeed(boolean isSuplementar) throws IOException {
+            long now = System.currentTimeMillis();
+            synchronized (realtimeLock) {
+                if (isSuplementar && cachedFeedSD != null && (now - cachedFeedSDAt) < 15000L) {
+                    return cachedFeedSD;
+                }
+                if (!isSuplementar && cachedFeedD != null && (now - cachedFeedDAt) < 15000L) {
+                    return cachedFeedD;
+                }
+            }
+            String url = isSuplementar
+                ? "https://temporeal.pbh.gov.br/?param=SD"
+                : "https://temporeal.pbh.gov.br/?param=D";
+            String raw = httpGetText(url, 6500);
+            synchronized (realtimeLock) {
+                if (isSuplementar) {
+                    cachedFeedSD = raw;
+                    cachedFeedSDAt = now;
+                } else {
+                    cachedFeedD = raw;
+                    cachedFeedDAt = now;
+                }
+            }
+            return raw;
+        }
+
+        private WebResourceResponse handlePbhRealtime(Uri uri) {
+            try {
+                String linhaParam = uri.getQueryParameter("linha");
+                String supParam = uri.getQueryParameter("suplementar");
+                String shortName = linhaParam != null ? linhaParam.trim().toUpperCase(Locale.ROOT) : "";
+                boolean isSup = "1".equals(supParam);
+                if (shortName.isEmpty()) {
+                    return jsonResponse("{\"available\":false,\"vehicles\":[],\"reason\":\"Linha não informada.\"}");
+                }
+
+                String normShort = shortName.replaceAll("[^0-9A-Z]", "");
+                Set<String> targetNls = new HashSet<>();
+                targetNls.add(shortName);
+                targetNls.add(normShort);
+
+                Map<String, Set<String>> dict = getLineToNlDictionary();
+                Set<String> mapped = dict.get(normShort);
+                if (mapped != null) {
+                    targetNls.addAll(mapped);
+                }
+
+                String rawFeed = fetchPbhRealtimeFeed(isSup);
+                JSONArray arr = new JSONArray(rawFeed);
+                JSONArray vehicles = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item == null) continue;
+                    String nl = item.optString("NL", "").trim().toUpperCase(Locale.ROOT);
+                    if (targetNls.contains(nl)) {
+                        double lat = item.optDouble("LT", Double.NaN);
+                        double lon = item.optDouble("LG", Double.NaN);
+                        if (!Double.isNaN(lat) && !Double.isNaN(lon)) {
+                            JSONObject v = new JSONObject();
+                            v.put("id", item.optString("NV", ""));
+                            v.put("lat", lat);
+                            v.put("lon", lon);
+                            v.put("speed", item.optDouble("VL", 0.0));
+                            v.put("direction", item.optString("SV", ""));
+                            v.put("hr", item.optString("HR", ""));
+                            vehicles.put(v);
+                        }
+                    }
+                }
+
+                JSONObject out = new JSONObject();
+                out.put("available", true);
+                out.put("source", "PBH / SUMOB Tempo Real");
+                out.put("vehicles", vehicles);
+                return jsonResponse(out.toString());
+            } catch (Exception e) {
+                try {
+                    JSONObject err = new JSONObject();
+                    err.put("available", false);
+                    err.put("source", "PBH / SUMOB Tempo Real");
+                    err.put("vehicles", new JSONArray());
+                    err.put("reason", "Sinal GPS da PBH temporariamente indisponível nesta conexão.");
+                    return jsonResponse(err.toString());
+                } catch (Exception ignored) {
+                    return jsonResponse("{\"available\":false,\"vehicles\":[]}");
+                }
             }
         }
 

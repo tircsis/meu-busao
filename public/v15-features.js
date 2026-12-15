@@ -1,0 +1,698 @@
+/* ==========================================================================
+   Meu Busão v1.5.0 — Módulo de Recursos Avançados:
+   1. Calendário automático de feriados nacionais e municipais de Belo Horizonte
+   2. Atualização silenciosa dos horários (GitHub Pages -> Cache Storage -> fallback offline)
+   3. Motor espacial "Como Chegar" (Origem GPS -> Destino: Direto + 1 Baldeação)
+   4. "Linhas perto de mim" (GPS sob demanda — raio de 300 m / 500 m)
+   5. "Explore BH de Ônibus" (18 pontos turísticos + 50 bares e restaurantes)
+   6. Compartilhar horário no WhatsApp (1 toque)
+   ========================================================================== */
+
+(function () {
+  "use strict";
+
+  const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=br.com.meubusao.bh";
+  const REMOTE_DATA_BASE = "https://tircsis.github.io/meu-busao/data";
+  const LIVE_CACHE_NAME = "meubusao-live-data-v1";
+  const STORAGE_LIVE_META = "meubusao_live_sync_meta_v1";
+
+  /* ------------------------------------------------------------------------
+     1. Calendário Automático de Feriados Nacionais e de Belo Horizonte (MG)
+     ------------------------------------------------------------------------ */
+
+  function computeEasterDate(year) {
+    // Algoritmo de Meeus/Jones/Butcher (calendário gregoriano)
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31); // 3=Março, 4=Abril
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+
+  function addDaysUTC(dateUtc, deltaDays) {
+    const dt = new Date(dateUtc.getTime());
+    dt.setUTCDate(dt.getUTCDate() + deltaDays);
+    return dt;
+  }
+
+  function mmddUTC(dt) {
+    const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(dt.getUTCDate()).padStart(2, "0");
+    return `${m}-${d}`;
+  }
+
+  function getBHHolidayMap(year) {
+    const map = {
+      "01-01": "Confraternização Universal",
+      "04-21": "Tiradentes",
+      "05-01": "Dia do Trabalho",
+      "08-15": "Assunção de Nossa Senhora (Feriado em BH)",
+      "09-07": "Independência do Brasil",
+      "10-12": "Nossa Senhora Aparecida",
+      "11-02": "Finados",
+      "11-15": "Proclamação da República",
+      "11-20": "Dia da Consciência Negra",
+      "12-08": "Imaculada Conceição (Feriado em BH)",
+      "12-25": "Natal",
+    };
+
+    const easter = computeEasterDate(year);
+    map[mmddUTC(addDaysUTC(easter, -47))] = "Carnaval";
+    map[mmddUTC(addDaysUTC(easter, -2))] = "Sexta-Feira Santa";
+    map[mmddUTC(easter)] = "Páscoa";
+    map[mmddUTC(addDaysUTC(easter, 60))] = "Corpus Christi";
+    return map;
+  }
+
+  function getBHHolidayForDateParts(year, month, day) {
+    const key = `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const map = getBHHolidayMap(year);
+    return map[key] || null;
+  }
+
+  window.MEUBUSAO_HOLIDAYS = {
+    getBHHolidayForDateParts,
+    getBHHolidayMap,
+  };
+
+  /* ------------------------------------------------------------------------
+     2. Atualização Silenciosa de Dados (GitHub Pages -> Cache API -> Offline)
+     ------------------------------------------------------------------------ */
+
+  const liveSyncState = {
+    checked: false,
+    usingRemote: false,
+    remoteFeedVersion: null,
+    lastCheckedAt: 0,
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_LIVE_META) || "null");
+    if (saved && saved.remoteFeedVersion) {
+      liveSyncState.remoteFeedVersion = saved.remoteFeedVersion;
+      liveSyncState.lastCheckedAt = Number(saved.lastCheckedAt || 0);
+      liveSyncState.usingRemote = Boolean(saved.usingRemote);
+    }
+  } catch {
+    // ignore
+  }
+
+  function saveLiveSyncMeta() {
+    try {
+      localStorage.setItem(
+        STORAGE_LIVE_META,
+        JSON.stringify({
+          remoteFeedVersion: liveSyncState.remoteFeedVersion,
+          lastCheckedAt: liveSyncState.lastCheckedAt,
+          usingRemote: liveSyncState.usingRemote,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  async function fetchWithTimeout(url, timeoutMs = 6000) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      return await fetch(url, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function readFromLiveCache(relPath) {
+    if (typeof caches === "undefined") return null;
+    try {
+      const cache = await caches.open(LIVE_CACHE_NAME);
+      const hit = await cache.match(`${REMOTE_DATA_BASE}/${relPath}`);
+      if (hit && hit.ok) {
+        return await hit.json();
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  async function writeToLiveCache(relPath, dataObj) {
+    if (typeof caches === "undefined") return;
+    try {
+      const cache = await caches.open(LIVE_CACHE_NAME);
+      const resp = new Response(JSON.stringify(dataObj), {
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+      });
+      await cache.put(`${REMOTE_DATA_BASE}/${relPath}`, resp);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function fetchStaticWithLiveFallback(relPath) {
+    // 1. Se há base remota mais recente ativa, tenta Cache primeiro, depois remoto, depois local offline
+    if (liveSyncState.usingRemote) {
+      const cached = await readFromLiveCache(relPath);
+      if (cached) return cached;
+      if (navigator.onLine) {
+        try {
+          const r = await fetchWithTimeout(`${REMOTE_DATA_BASE}/${relPath}`, 6000);
+          if (r.ok) {
+            const json = await r.json();
+            writeToLiveCache(relPath, json);
+            return json;
+          }
+        } catch {
+          // fallback para pacote local embutido
+        }
+      }
+    }
+    // 2. Fallback padrão: pacote local embutido no APK ou servidor estático atual
+    const localRes = await fetch(`./data/${relPath}`);
+    if (!localRes.ok) throw new Error(`HTTP_${localRes.status}`);
+    return await localRes.json();
+  }
+
+  async function checkSilentUpdate(localFeedVersion, force = false) {
+    if (!navigator.onLine) {
+      return { updated: false, reason: "offline" };
+    }
+    // Evita consultar a cada minuto (respeita intervalo de 4h a menos que forçado)
+    const now = Date.now();
+    if (!force && now - liveSyncState.lastCheckedAt < 4 * 60 * 60 * 1000) {
+      return { updated: false, reason: "recent" };
+    }
+    try {
+      const res = await fetchWithTimeout(`${REMOTE_DATA_BASE}/status.json?t=${now}`, 5500);
+      if (!res.ok) return { updated: false, reason: "http" };
+      const remoteStatus = await res.json();
+      const remoteVer = String((remoteStatus.meta && remoteStatus.meta.feed_version) || "").trim();
+      const baseVer = String(liveSyncState.remoteFeedVersion || localFeedVersion || "").trim();
+
+      liveSyncState.lastCheckedAt = now;
+      if (remoteVer && (!baseVer || remoteVer > baseVer || force)) {
+        // Limpa cache anterior de linhas se mudou a versão do quadro SUMOB
+        if (typeof caches !== "undefined" && remoteVer !== liveSyncState.remoteFeedVersion) {
+          await caches.delete(LIVE_CACHE_NAME).catch(() => {});
+        }
+        await writeToLiveCache("status.json", remoteStatus);
+        // Pré-baixa em segundo plano os índices principais
+        const [linesRes, exploreRes, stopsRes] = await Promise.all([
+          fetchWithTimeout(`${REMOTE_DATA_BASE}/lines.json?t=${now}`, 8000).catch(() => null),
+          fetchWithTimeout(`${REMOTE_DATA_BASE}/explore_bh.json?t=${now}`, 8000).catch(() => null),
+          fetchWithTimeout(`${REMOTE_DATA_BASE}/stops_index.json?t=${now}`, 10000).catch(() => null),
+        ]);
+        if (linesRes && linesRes.ok) await writeToLiveCache("lines.json", await linesRes.json());
+        if (exploreRes && exploreRes.ok) await writeToLiveCache("explore_bh.json", await exploreRes.json());
+        if (stopsRes && stopsRes.ok) await writeToLiveCache("stops_index.json", await stopsRes.json());
+
+        liveSyncState.remoteFeedVersion = remoteVer;
+        liveSyncState.usingRemote = true;
+        saveLiveSyncMeta();
+        return { updated: true, feedVersion: remoteVer, status: remoteStatus };
+      }
+      saveLiveSyncMeta();
+      return { updated: false, reason: "up_to_date", feedVersion: baseVer };
+    } catch {
+      return { updated: false, reason: "network" };
+    }
+  }
+
+  window.MEUBUSAO_LIVE_SYNC = {
+    state: liveSyncState,
+    fetchStaticWithLiveFallback,
+    checkSilentUpdate,
+  };
+
+  /* ------------------------------------------------------------------------
+     3. Compartilhamento WhatsApp / Nativo Android (1 toque)
+     ------------------------------------------------------------------------ */
+
+  async function shareBusTime({ lineCode, modeLabel, nextTime, myStopName, myStopTime }) {
+    const modeTxt = modeLabel && modeLabel !== "Principal" ? ` (${modeLabel})` : "";
+    const myStopPart =
+      myStopName && myStopTime
+        ? ` (passa no ponto ${myStopName} às ${myStopTime})`
+        : "";
+    const text = `🚌 Próximo ${lineCode}${modeTxt} sai às ${nextTime}${myStopPart} — via Meu Busão BH: ${PLAY_STORE_URL}`;
+
+    // 1. Ponte nativa Android (abre direto menu de compartilhamento do celular com WhatsApp)
+    if (window.MeuBusaoShare && typeof window.MeuBusaoShare.shareText === "function") {
+      try {
+        window.MeuBusaoShare.shareText(text);
+        return true;
+      } catch {
+        // fallback abaixo
+      }
+    }
+    // 2. Web Share API nativa (mobile browsers)
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `Meu Busão BH — Linha ${lineCode}`, text });
+        return true;
+      } catch {
+        // usuário cancelou ou não suportado
+      }
+    }
+    // 3. Fallback direto WhatsApp Web / App
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
+  window.MEUBUSAO_SHARE = { shareBusTime };
+
+  /* ------------------------------------------------------------------------
+     4. Utilitários Geográficos + Motor "Perto de Mim" & "Como Chegar"
+     ------------------------------------------------------------------------ */
+
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  }
+
+  function walkMinutes(meters) {
+    return Math.max(1, Math.round(meters / 75));
+  }
+
+  function requestUserLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocalização não suportada neste dispositivo."));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          resolve({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 0),
+          });
+        },
+        (err) => {
+          if (err && err.code === 1) {
+            reject(new Error("Permissão de localização negada. Ative o GPS para usar este recurso."));
+          } else if (err && err.code === 3) {
+            reject(new Error("Tempo esgotado ao buscar o sinal de GPS. Tente novamente."));
+          } else {
+            reject(new Error("Não foi possível obter sua localização GPS agora."));
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      );
+    });
+  }
+
+  /**
+   * Encontra todas as paradas e linhas num raio (padrão 300 m) da coordenada (lat, lon).
+   */
+  function findNearbyStopsAndLines(stopsIndex, lat, lon, radiusM = 300) {
+    if (!stopsIndex || !Array.isArray(stopsIndex.s)) return { stops: [], lines: [] };
+    const dirs = stopsIndex.d || [];
+    const stopsOut = [];
+    const linesMap = new Map();
+
+    // Filtro rápido por caixa (~0.005 grau ~ 550m)
+    const latMargin = (radiusM / 111000) * 1.15;
+    const lonMargin = (radiusM / 104000) * 1.15;
+
+    for (let i = 0; i < stopsIndex.s.length; i++) {
+      const s = stopsIndex.s[i];
+      const slat = s[0];
+      const slon = s[1];
+      if (Math.abs(slat - lat) > latMargin || Math.abs(slon - lon) > lonMargin) continue;
+      const dist = haversineMeters(lat, lon, slat, slon);
+      if (dist > radiusM) continue;
+
+      const distInt = Math.round(dist);
+      const visits = s[3] || [];
+      const stopLines = [];
+      const seenCodes = new Set();
+
+      for (let j = 0; j < visits.length; j++) {
+        const d = dirs[visits[j][0]];
+        if (!d) continue;
+        const code = d[0];
+        if (!seenCodes.has(code)) {
+          seenCodes.add(code);
+          stopLines.push({
+            short_name: code,
+            long_name: d[1],
+            color: d[9],
+            is_suplementar: d[10],
+          });
+        }
+        const prev = linesMap.get(code);
+        if (!prev || distInt < prev.dist_m) {
+          linesMap.set(code, {
+            short_name: code,
+            long_name: d[1],
+            color: d[9],
+            is_suplementar: d[10],
+            stop_name: s[2],
+            dist_m: distInt,
+            walk_min: walkMinutes(distInt),
+          });
+        }
+      }
+
+      if (stopLines.length > 0) {
+        stopsOut.push({
+          stop_name: s[2],
+          lat: slat,
+          lon: slon,
+          dist_m: distInt,
+          walk_min: walkMinutes(distInt),
+          lines: stopLines,
+        });
+      }
+    }
+
+    stopsOut.sort((a, b) => a.dist_m - b.dist_m);
+    const linesOut = Array.from(linesMap.values()).sort((a, b) => a.dist_m - b.dist_m);
+    return { stops: stopsOut.slice(0, 12), lines: linesOut };
+  }
+
+  /**
+   * Planejador de Rotas de Ônibus em BH (Origem -> Destino):
+   * 1) Encontra TODAS as linhas diretas (1 ônibus) que passam perto da Origem e depois perto do Destino.
+   * 2) Se houver poucas opções diretas, calcula rotas com 1 baldeação (2 ônibus via paradas/estações compartilhadas).
+   */
+  function planBusRoutes(stopsIndex, origin, dest) {
+    if (!stopsIndex || !Array.isArray(stopsIndex.s)) {
+      return { direct: [], transfers: [], originRadius: 0, destRadius: 0 };
+    }
+    const dirs = stopsIndex.d || [];
+    const stops = stopsIndex.s;
+
+    function collectNearbyDirVisits(lat, lon, maxDist) {
+      // dirIdx -> { stopIdx, stopName, lat, lon, seq, off, dist }
+      const best = new Map();
+      const latM = (maxDist / 111000) * 1.15;
+      const lonM = (maxDist / 104000) * 1.15;
+
+      for (let i = 0; i < stops.length; i++) {
+        const s = stops[i];
+        if (Math.abs(s[0] - lat) > latM || Math.abs(s[1] - lon) > lonM) continue;
+        const dist = haversineMeters(lat, lon, s[0], s[1]);
+        if (dist > maxDist) continue;
+
+        const visits = s[3] || [];
+        for (let j = 0; j < visits.length; j++) {
+          const [didx, seq, off] = visits[j];
+          const prev = best.get(didx);
+          if (!prev || dist < prev.dist) {
+            best.set(didx, {
+              stopIdx: i,
+              stopName: s[2],
+              lat: s[0],
+              lon: s[1],
+              seq,
+              off,
+              dist: Math.round(dist),
+            });
+          }
+        }
+      }
+      return best;
+    }
+
+    let originRadius = 500;
+    let destRadius = 500;
+    let origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
+    if (origMap.size < 3) {
+      originRadius = 900;
+      origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
+    }
+    let destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
+    if (destMap.size < 3) {
+      destRadius = 900;
+      destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
+    }
+
+    // 1. ROTAS DIRETAS (1 ônibus)
+    const directByLine = new Map();
+    for (const [didx, ov] of origMap.entries()) {
+      const dv = destMap.get(didx);
+      if (!dv) continue;
+      if (dv.seq <= ov.seq) continue;
+
+      const d = dirs[didx];
+      if (!d) continue;
+      const shortName = d[0];
+      const busMin = Math.max(2, dv.off - ov.off);
+      const walkOrigMin = walkMinutes(ov.dist);
+      const walkDestMin = walkMinutes(dv.dist);
+      const totalMin = walkOrigMin + busMin + walkDestMin;
+      const stopsBetween = dv.seq - ov.seq;
+      const score = totalMin + (ov.dist + dv.dist) / 140 - (d[9] === "BED000" ? 2 : 0);
+
+      const candidate = {
+        type: "direct",
+        short_name: shortName,
+        long_name: d[1],
+        direction_key: d[2],
+        direction_name: d[3],
+        mode_label: d[4],
+        service_mode: d[5],
+        color: d[9],
+        is_suplementar: d[10],
+        board_stop: ov.stopName,
+        board_dist_m: ov.dist,
+        board_walk_min: walkOrigMin,
+        board_seq: ov.seq,
+        alight_stop: dv.stopName,
+        alight_dist_m: dv.dist,
+        alight_walk_min: walkDestMin,
+        alight_seq: dv.seq,
+        bus_min: busMin,
+        total_min: totalMin,
+        stops_between: stopsBetween,
+        score,
+      };
+
+      const prev = directByLine.get(shortName);
+      if (!prev || candidate.score < prev.score) {
+        directByLine.set(shortName, candidate);
+      }
+    }
+
+    const direct = Array.from(directByLine.values())
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 12);
+
+    // 2. ROTAS COM 1 BALDEAÇÃO (quando há menos de 3 diretas)
+    // Usa grade espacial (~220m) para suportar baldeações tanto na mesma parada/plataforma
+    // quanto entre plataformas vizinhas de estações MOVE ou quarteirões do Centro!
+    const transfers = [];
+    if (direct.length < 3 && origMap.size > 0 && destMap.size > 0) {
+      const topOrig = Array.from(origMap.entries())
+        .sort((a, b) => a[1].dist - b[1].dist)
+        .slice(0, 42);
+      const topDest = Array.from(destMap.entries())
+        .sort((a, b) => a[1].dist - b[1].dist)
+        .slice(0, 42);
+
+      const origSet = new Map(topOrig);
+      const destSet = new Map(topDest);
+
+      // Indexa paradas alcançáveis por topOrig em uma grade espacial (~220 m por célula)
+      const CELL_SIZE = 0.002;
+      const cellKey = (lat, lon) => `${Math.floor(lat / CELL_SIZE)},${Math.floor(lon / CELL_SIZE)}`;
+      const gridA = new Map(); // cellKey -> array of { stopIdx, lat, lon, stopName, legAOptions }
+      const stopsB = [];
+
+      for (let i = 0; i < stops.length; i++) {
+        const s = stops[i];
+        const visits = s[3];
+        if (!visits || visits.length === 0) continue;
+
+        let legAOptions = null;
+        let legBOptions = null;
+
+        for (let j = 0; j < visits.length; j++) {
+          const [didx, seq, off] = visits[j];
+          const ov = origSet.get(didx);
+          if (ov && seq > ov.seq) {
+            if (!legAOptions) legAOptions = [];
+            legAOptions.push({ didx, ov, seq, off });
+          }
+          const dv = destSet.get(didx);
+          if (dv && seq < dv.seq) {
+            if (!legBOptions) legBOptions = [];
+            legBOptions.push({ didx, dv, seq, off });
+          }
+        }
+
+        if (legAOptions) {
+          const ck = cellKey(s[0], s[1]);
+          let bucket = gridA.get(ck);
+          if (!bucket) {
+            bucket = [];
+            gridA.set(ck, bucket);
+          }
+          bucket.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legAOptions });
+        }
+        if (legBOptions) {
+          stopsB.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legBOptions });
+        }
+      }
+
+      const transferCandidates = new Map(); // "codeA|codeB" -> best transfer
+
+      for (let bi = 0; bi < stopsB.length; bi++) {
+        const sb = stopsB[bi];
+        const cx = Math.floor(sb.lat / CELL_SIZE);
+        const cy = Math.floor(sb.lon / CELL_SIZE);
+
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const bucket = gridA.get(`${cx + dx},${cy + dy}`);
+            if (!bucket) continue;
+
+            for (let ai = 0; ai < bucket.length; ai++) {
+              const sa = bucket[ai];
+              const xferDist =
+                sa.stopIdx === sb.stopIdx ? 0 : Math.round(haversineMeters(sa.lat, sa.lon, sb.lat, sb.lon));
+              if (xferDist > 220) continue;
+
+              const isStation = /esta[cç][aã]o|terminal|pra[cç]a sete|centro|afonso pena|amazonas/i.test(
+                `${sa.stopName} ${sb.stopName}`
+              );
+              const xferWalkMin = xferDist > 30 ? walkMinutes(xferDist) : 0;
+
+              for (let a = 0; a < sa.legAOptions.length; a++) {
+                const la = sa.legAOptions[a];
+                const dA = dirs[la.didx];
+                if (directByLine.has(dA[0])) continue;
+
+                for (let b = 0; b < sb.legBOptions.length; b++) {
+                  const lb = sb.legBOptions[b];
+                  const dB = dirs[lb.didx];
+                  if (dA[0] === dB[0] || directByLine.has(dB[0])) continue;
+
+                  const bus1Min = Math.max(2, la.off - la.ov.off);
+                  const bus2Min = Math.max(2, lb.dv.off - lb.off);
+                  const walk1 = walkMinutes(la.ov.dist);
+                  const walk2 = walkMinutes(lb.dv.dist);
+                  const waitMin = isStation ? 6 : 9;
+                  const totalMin = walk1 + bus1Min + xferWalkMin + waitMin + bus2Min + walk2;
+                  const score =
+                    totalMin +
+                    (la.ov.dist + lb.dv.dist + xferDist * 2) / 140 -
+                    (isStation ? 5 : 0) -
+                    (xferDist === 0 ? 3 : 0);
+
+                  const pairKey = `${dA[0]}|${dB[0]}`;
+                  const prev = transferCandidates.get(pairKey);
+                  if (!prev || score < prev.score) {
+                    const transferLabel =
+                      sa.stopIdx === sb.stopIdx || sa.stopName === sb.stopName
+                        ? sa.stopName
+                        : `${sa.stopName} → ${sb.stopName} (${xferDist} m a pé)`;
+                    transferCandidates.set(pairKey, {
+                      type: "transfer",
+                      total_min: totalMin,
+                      score,
+                      transfer_stop: transferLabel,
+                      is_station: isStation,
+                      leg1: {
+                        short_name: dA[0],
+                        long_name: dA[1],
+                        direction_key: dA[2],
+                        direction_name: dA[3],
+                        mode_label: dA[4],
+                        color: dA[9],
+                        is_suplementar: dA[10],
+                        board_stop: la.ov.stopName,
+                        board_dist_m: la.ov.dist,
+                        board_walk_min: walk1,
+                        bus_min: bus1Min,
+                      },
+                      leg2: {
+                        short_name: dB[0],
+                        long_name: dB[1],
+                        direction_key: dB[2],
+                        direction_name: dB[3],
+                        mode_label: dB[4],
+                        color: dB[9],
+                        is_suplementar: dB[10],
+                        alight_stop: lb.dv.stopName,
+                        alight_dist_m: lb.dv.dist,
+                        alight_walk_min: walk2,
+                        bus_min: bus2Min,
+                      },
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      transfers.push(
+        ...Array.from(transferCandidates.values())
+          .sort((a, b) => a.score - b.score)
+          .slice(0, 6)
+      );
+    }
+
+    return { direct, transfers, originRadius, destRadius };
+  }
+
+  /**
+   * Geocodificação opcional em Belo Horizonte via Nominatim OSM (usada quando o usuário
+   * digita um endereço específico que não está no catálogo local).
+   */
+  async function geocodeAddressBH(query) {
+    if (!navigator.onLine) return [];
+    const q = String(query || "").trim();
+    if (q.length < 3) return [];
+    try {
+      const url =
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
+        `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(q + ", Belo Horizonte, MG")}`;
+      const res = await fetchWithTimeout(url, 4500);
+      if (!res.ok) return [];
+      const arr = await res.json();
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .map((item) => ({
+          label: (item.display_name || "").split(",").slice(0, 3).join(", "),
+          sub: "Endereço em Belo Horizonte",
+          lat: parseFloat(item.lat),
+          lon: parseFloat(item.lon),
+          kind: "address",
+        }))
+        .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+    } catch {
+      return [];
+    }
+  }
+
+  window.MEUBUSAO_GEO = {
+    haversineMeters,
+    walkMinutes,
+    requestUserLocation,
+    findNearbyStopsAndLines,
+    planBusRoutes,
+    geocodeAddressBH,
+  };
+})();

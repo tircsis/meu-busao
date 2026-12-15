@@ -230,8 +230,32 @@ def export_static():
             f.write(raw)
         total_bytes += len(raw)
 
+    # Exportar Explore BH (pontos turísticos + 50 bares/restaurantes cruzados com as linhas)
+    from explore_bh_data import build_stops_index, enrich_explore_places
+
+    explore_places = enrich_explore_places(conn)
+    explore_payload = {
+        "count": len(explore_places),
+        "tourism_count": sum(1 for p in explore_places if p["type"] == "turismo"),
+        "food_count": sum(1 for p in explore_places if p["type"] in ("bar", "restaurante")),
+        "places": explore_places,
+    }
+    explore_raw = json.dumps(explore_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with open(os.path.join(DIST_DIR, "data", "explore_bh.json"), "wb") as f:
+        f.write(explore_raw)
+
+    # Exportar índice espacial compacto de paradas para 'Como Chegar' e 'Perto de Mim'
+    stops_idx = build_stops_index(conn)
+    stops_raw = json.dumps(stops_idx, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with open(os.path.join(DIST_DIR, "data", "stops_index.json"), "wb") as f:
+        f.write(stops_raw)
+
     conn.close()
-    print(f"[export] {len(routes)} linhas exportadas para {DIST_DIR} ({total_bytes / (1024*1024):.2f} MB em JSONs).")
+    print(
+        f"[export] {len(routes)} linhas exportadas ({total_bytes / (1024*1024):.2f} MB) | "
+        f"explore_bh.json ({len(explore_places)} locais, {len(explore_raw)/1024:.1f} KB) | "
+        f"stops_index.json ({len(stops_idx['s'])} paradas, {len(stops_raw)/(1024*1024):.2f} MB)."
+    )
 
 
 if __name__ == "__main__":

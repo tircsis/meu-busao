@@ -58,28 +58,36 @@
     <a class="back" href="./">← Voltar para o Meu Busão</a>
     <div class="card">
       <h1>Política de Privacidade — Meu Busão</h1>
-      <p><strong>Última atualização:</strong> 14 de dezembro de 2026</p>
+      <p><strong>Última atualização:</strong> 15 de dezembro de 2026</p>
 
       <div class="disclaimer">
-        <strong>Aviso de independência:</strong> O aplicativo e site <strong>Meu Busão</strong> é uma ferramenta independente e <strong>não representa nem possui vínculo oficial</strong> com a Prefeitura de Belo Horizonte (PBH), SUMOB ou BHTrans. Os quadros de horários e itinerários são obtidos de dados públicos abertos oficiais da Prefeitura de Belo Horizonte (<a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">portalsumob.pbh.gov.br/quadrodehorario</a> e Portal de Dados Abertos PBH, licença CC-BY-4.0).
+        <strong>Aviso de independência:</strong> O aplicativo e site <strong>Meu Busão</strong> é uma ferramenta independente e <strong>não representa nem possui vínculo oficial</strong> com a Prefeitura de Belo Horizonte (PBH), SUMOB ou BHTrans. Os quadros de horários, itinerários e posições em tempo real dos veículos são obtidos de dados públicos abertos oficiais da Prefeitura de Belo Horizonte (<a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">portalsumob.pbh.gov.br/quadrodehorario</a> e Portal de Dados Abertos PBH, licença CC-BY-4.0).
       </div>
 
       <h2>1. Dados coletados pelo aplicativo</h2>
-      <p>O <strong>Meu Busão</strong> não exige cadastro, login, nome, e-mail, CPF ou localização GPS em segundo plano para funcionar. As preferências do usuário (linhas favoritas, ponto de embarque favorito, alarmes de ônibus, linhas consultadas recentemente e chave opcional do Google Maps) são armazenadas <strong>exclusivamente no armazenamento local do próprio dispositivo</strong>, sem envio a servidores externos.</p>
+      <p>O <strong>Meu Busão</strong> não exige cadastro, login, nome, e-mail ou CPF para funcionar. As preferências do usuário (linhas favoritas, linhas da tela principal, ponto de embarque favorito, alarmes de ônibus, linhas consultadas recentemente e chave opcional do Google Maps) são armazenadas <strong>exclusivamente no armazenamento local do próprio dispositivo</strong>, sem envio a servidores próprios.</p>
 
-      <h2>2. Publicidade (Google AdMob e Google AdSense)</h2>
+      <h2>2. Localização GPS opcional (somente em primeiro plano)</h2>
+      <p>A partir da versão 1.5, o usuário pode, de forma totalmente <strong>opcional e sob demanda</strong>, autorizar o acesso à localização do dispositivo (<code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_COARSE_LOCATION</code>) exclusivamente enquanto o aplicativo está aberto em primeiro plano para:</p>
+      <ul>
+        <li><strong>Como Chegar de Ônibus:</strong> identificar o ponto de partida atual e calcular quais linhas de ônibus levam até o destino escolhido;</li>
+        <li><strong>Linhas Perto de Mim:</strong> listar os pontos e linhas que passam a até 300 m ou 500 m de onde o usuário está.</li>
+      </ul>
+      <p>A localização é processada <strong>localmente no dispositivo de forma efêmera</strong> (não é armazenada em servidores próprios, não é compartilhada com terceiros e nunca é coletada em segundo plano). Todas as demais funções funcionam normalmente mesmo sem conceder permissão de GPS.</p>
+
+      <h2>3. Publicidade (Google AdMob e Google AdSense) e Compra no App</h2>
       <p>Para manter o serviço gratuito, exibimos anúncios do tipo banner por meio de:</p>
       <ul>
         <li><strong>Google AdMob</strong> no aplicativo Android (Google Play);</li>
         <li><strong>Google AdSense</strong> na versão web (<code>tircsis.github.io/meu-busao</code>).</li>
       </ul>
       <p>Esses serviços do Google podem coletar e processar identificadores de dispositivo (como o ID de publicidade do Android — <em>Advertising ID</em>), cookies, endereço IP aproximado e dados técnicos de desempenho/diagnóstico para exibir anúncios relevantes, limitar repetições e prevenir fraudes, conforme a <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Política de Privacidade do Google</a> e <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Como o Google usa dados em sites e apps parceiros</a>.</p>
-      <p>Você pode redefinir ou desativar a personalização de anúncios a qualquer momento nas configurações do seu dispositivo Android (<em>Configurações → Google → Anúncios</em>) ou em <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">adssettings.google.com</a>.</p>
+      <p>No aplicativo Android, o usuário pode optar por remover permanentemente o banner de anúncios por meio de compra única processada diretamente pelo <strong>Google Play Billing</strong>. Você também pode redefinir ou desativar a personalização de anúncios a qualquer momento nas configurações do Android (<em>Configurações → Google → Anúncios</em>) ou em <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">adssettings.google.com</a>.</p>
 
-      <h2>3. Serviços de terceiros (Mapas)</h2>
-      <p>Ao visualizar o trajeto no mapa, o aplicativo carrega blocos de mapa do OpenStreetMap/Esri ou abre links externos no aplicativo/site do <strong>Google Maps</strong> e no portal da <strong>SUMOB/PBH</strong>, sujeitos às respectivas políticas de privacidade desses provedores.</p>
+      <h2>4. Serviços de terceiros (Mapas, Geocodificação e Dados Públicos)</h2>
+      <p>Para atualizar os quadros de horários em segundo plano sem exigir nova instalação, o aplicativo consulta os arquivos estáticos públicos em <code>tircsis.github.io/meu-busao/data/</code>. Ao consultar ônibus ao vivo, endereços ou trajetos no mapa, o aplicativo pode consultar o Portal de Dados Abertos da PBH (<code>temporeal.pbh.gov.br</code> / <code>dados.pbh.gov.br</code>), OpenStreetMap/Nominatim, Esri ou abrir links externos no <strong>Google Maps</strong> e no portal da <strong>SUMOB/PBH</strong>, sujeitos às respectivas políticas de privacidade desses provedores.</p>
 
-      <h2>4. Direitos do titular (LGPD) e contato</h2>
+      <h2>5. Direitos do titular (LGPD) e contato</h2>
       <p>Como não mantemos banco de dados pessoal em servidores próprios, você pode apagar todas as suas preferências locais limpando os dados do aplicativo no Android ou do navegador. Para dúvidas, sugestões ou solicitações relacionadas à privacidade, entre em contato pelo e-mail: <a href="mailto:tiagorangelc@gmail.com">tiagorangelc@gmail.com</a>.</p>
     </div>
   </div>
