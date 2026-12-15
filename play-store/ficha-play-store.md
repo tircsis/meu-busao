@@ -3,7 +3,7 @@
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
 - **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.4.2-release.aab` (Android App Bundle assinado, `versionCode 8`, `versionName 1.4.2`, `targetSdk 36`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
-- **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (Alias: `meubusao`, Senha padrão: `MeuBusaoBH2026`). *Ative o Play App Signing ao criar o app no Console.*
+- **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (backup privado e credenciais armazenados na pasta privada do Google Drive; defina `KEYSTORE_PASSWORD` ao compilar). *Play App Signing ativado no Console.*
 
 ## 2. Google AdMob + Compra no App (`remove_ads`)
 - **ID do aplicativo AdMob:** `ca-app-pub-9195249549051056~6819212604`

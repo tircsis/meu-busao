@@ -8,8 +8,13 @@ ASSETS_WWW="$ANDROID_DIR/app/src/main/assets/www"
 RELEASE_DIR="$ROOT_DIR/releases"
 
 KEYSTORE="$ANDROID_DIR/meubusao-release.jks"
+KEYSTORE_PROPS="$ANDROID_DIR/keystore.properties"
+if [ -f "$KEYSTORE_PROPS" ]; then
+  # shellcheck disable=SC1090
+  source "$KEYSTORE_PROPS"
+fi
 KEY_ALIAS="${KEY_ALIAS:-meubusao}"
-KEY_PASS="${KEYSTORE_PASSWORD:-MeuBusaoBH2026}"
+KEY_PASS="${KEYSTORE_PASSWORD:-}"
 
 echo "=== [1/5] Exportando base oficial SUMOB/BHTrans para dist/ ==="
 python3 "$ROOT_DIR/export_static.py"
@@ -27,6 +32,10 @@ cp -a "$DIST_DIR/." "$ASSETS_WWW/"
 rm -rf "$ASSETS_WWW/download" "$ASSETS_WWW/CNAME" "$ASSETS_WWW/ads.txt" "$ASSETS_WWW/app-ads.txt"
 
 echo "=== [3/5] Garantindo chave de upload (keystore) ==="
+if [ -z "$KEY_PASS" ]; then
+  echo "ERRO: defina KEYSTORE_PASSWORD no ambiente ou em android/keystore.properties (arquivo fora do git)." >&2
+  exit 1
+fi
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -v \
     -keystore "$KEYSTORE" \

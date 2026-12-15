@@ -33,12 +33,20 @@ android {
 
     signingConfigs {
         release {
+            def ksProps = new Properties()
+            def ksPropsFile = rootProject.file("keystore.properties")
+            if (ksPropsFile.exists()) {
+                ksPropsFile.withInputStream { ksProps.load(it) }
+            }
             def ksFile = rootProject.file("meubusao-release.jks")
-            if (ksFile.exists()) {
+            def ksPass = System.getenv("KEYSTORE_PASSWORD") ?: ksProps.getProperty("KEYSTORE_PASSWORD", "")
+            def kAlias = System.getenv("KEY_ALIAS") ?: ksProps.getProperty("KEY_ALIAS", "meubusao")
+            def kPass = System.getenv("KEY_PASSWORD") ?: ksProps.getProperty("KEY_PASSWORD", ksPass)
+            if (ksFile.exists() && ksPass) {
                 storeFile ksFile
-                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "MeuBusaoBH2026"
-                keyAlias System.getenv("KEY_ALIAS") ?: "meubusao"
-                keyPassword System.getenv("KEY_PASSWORD") ?: "MeuBusaoBH2026"
+                storePassword ksPass
+                keyAlias kAlias
+                keyPassword kPass
             }
         }
     }

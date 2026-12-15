@@ -9,6 +9,7 @@ android/.gradle/
 android/app/build/
 android/app/src/main/assets/
 android/local.properties
+android/keystore.properties
 android/*.jks
 releases/
 .DS_Store
