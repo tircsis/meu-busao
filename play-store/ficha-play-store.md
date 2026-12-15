@@ -53,7 +53,7 @@ O Meu Busão é um aplicativo independente e NÃO representa nem possui vínculo
 ```
 
 - **Categoria:** Mapas e navegação (ou *Transporte* / *Viagem e local*)
-- **E-mail de contato:** `tiagorangelc@gmail.com`
+- **E-mail de contato:** `routegenpro@gmail.com`
 - **Site do app:** `https://tircsis.github.io/meu-busao/`
 - **URL da Política de Privacidade:** `https://tircsis.github.io/meu-busao/privacidade.html`
 
