@@ -205,7 +205,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/1.5");
+        settings.setUserAgentString(settings.getUserAgentString() + " MeuBusaoAndroid/2.0");
 
         // Ponte nativa para agendar alarmes + push notifications com sinal sonoro
         webView.addJavascriptInterface(new BusAlarmBridge(), "MeuBusaoAlarm");

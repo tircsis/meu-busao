@@ -1,7 +1,7 @@
 # Guia de Publicação — Google Play Console (Meu Busão)
 
 ## 1. Arquivo para Upload (Produção / Teste Fechado)
-- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v1.5.0-release.aab` (Android App Bundle assinado, `versionCode 9`, `versionName 1.5.0`, `targetSdk 36`, `minSdk 24`).
+- **Arquivo exigido pelo Play Console:** `play-store/MeuBusao-v2.0.0-release.aab` (Android App Bundle assinado, `versionCode 10`, `versionName 2.0.0`, `targetSdk 36`, `minSdk 24`).
 - **Pacote:** `br.com.meubusao.bh`
 - **Chave de Upload (GUARDE COM SEGURANÇA!):** `android/meubusao-release.jks` (backup privado e credenciais armazenados na pasta privada do Google Drive; defina `KEYSTORE_PASSWORD` ao compilar). *Play App Signing ativado no Console.*
 
@@ -20,18 +20,15 @@
   `Meu Busão — Horários BH`
 
 - **Descrição curta (máx. 80 caracteres):**
-  `Horários BH, como chegar de ônibus, GPS ao vivo, perto de mim e Explore BH.`
+  `Horários BH, relatos ao vivo dos passageiros, notícias oficiais e como chegar.`
 
-- **Notas da versão (O que há de novo na v1.5.0):**
+- **Notas da versão (O que há de novo na v2.0.0):**
 ```text
-Novidades da versão 1.5.0:
-• Planejador "Como Chegar de Ônibus": use seu GPS ou digite origem e destino em BH para descobrir quais linhas pegar (direto ou com 1 baldeação).
-• "Explore BH de Ônibus": 18 pontos turísticos e 50 bares e restaurantes conhecidos de BH com as linhas exatas e botão "Como chegar da minha localização".
-• "Linhas Perto de Mim": veja em 1 toque os pontos e ônibus passando a até 300 m (ou 500 m) de você.
-• Ônibus ao vivo no mapa (GPS da frota — Dados Abertos PBH).
-• Calendário automático de feriados nacionais e municipais de BH (15/08 e 08/12).
-• Compartilhar próximo horário no WhatsApp em 1 toque.
-• Atualização silenciosa diária dos horários da SUMOB sem precisar atualizar o app.
+Novidades da versão 2.0.0:
+• Relatos em tempo real dos passageiros: veja e reporte lotação, atraso, ar-condicionado, motorista e segurança em 1 toque (apenas opções pré-definidas, sem texto livre, com expiração dinâmica e botão "Ainda está assim").
+• Aba Notícias Oficiais em Tempo Real: comunicados oficiais da PBH / SUMOB / BHTrans com destaque urgente no topo para paralisações, desvios e operações especiais.
+• Reclamações e Sugestões Oficiais: atalho direto ao final do quadro de horários para o Portal de Serviços PBH / SUMOB e Ouvidoria 156.
+• Arquitetura Multi-Cidades pronta: escolha sua cidade no primeiro acesso ou nas Configurações (Belo Horizonte ativa + próximas capitais em preparação).
 ```
 
 - **Descrição completa:**

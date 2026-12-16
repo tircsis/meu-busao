@@ -3550,10 +3550,603 @@ body.has-web-ad .app-shell {
   cursor: pointer;
 }
 
+/* ==========================================================================
+   v2.0 — 5-Tab Nav, Reportes Colaborativos (TTL + Confirmação), Notícias
+          Oficiais, Botão Ouvidoria e Seletor Multi-Cidades
+   ========================================================================== */
+
+.app-mode-nav-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0 10px 9px;
+}
+
+.app-mode-nav-5 .app-mode-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 2px;
+  font-size: 0.65rem;
+  line-height: 1.15;
+}
+
+.app-mode-nav-5 .mode-ico {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.nav-urgent-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #EF4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+}
+
+/* Banner de Aviso Oficial Urgente */
+.urgent-news-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #FEF2F2 0%, #FFFBEB 100%);
+  border-bottom: 1.5px solid #FCA5A5;
+  padding: 7px 10px;
+}
+
+.urgent-news-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.urgent-pill {
+  flex-shrink: 0;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.03em;
+}
+
+.urgent-news-text {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #7F1D1D;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.urgent-news-close {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: #991B1B;
+  font-size: 0.85rem;
+  font-weight: 800;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+/* Card de Relatos em Tempo Real dos Passageiros */
+.live-reports-card {
+  background: var(--surface);
+  border: 1px solid #C6DDF0;
+  border-radius: var(--radius-lg);
+  padding: 12px 13px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.live-reports-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.live-reports-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+}
+
+.live-reports-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.btn-report-cta {
+  flex-shrink: 0;
+  border: none;
+  background: linear-gradient(135deg, #0B3D60 0%, #0F5C91 100%);
+  color: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(11, 61, 96, 0.22);
+}
+
+.live-reports-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.reports-empty-hint {
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  background: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  border-radius: 10px;
+  padding: 9px 11px;
+  line-height: 1.4;
+}
+
+.report-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #F8FAFC;
+  transition: opacity 0.25s ease;
+}
+
+.report-item.tone-good {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+}
+
+.report-item.tone-warn {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+}
+
+.report-item.tone-danger {
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+/* Perda gradual de destaque visual conforme o alerta se aproxima da expiração */
+.report-item.aging {
+  opacity: 0.82;
+}
+
+.report-item.expiring {
+  opacity: 0.58;
+  border-style: dashed;
+}
+
+.report-item-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.report-item-label {
+  font-size: 0.81rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.report-item-meta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.report-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.btn-confirm-report {
+  border: 1px solid #0E9F6E;
+  background: #FFFFFF;
+  color: #065F46;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-confirm-report.is-voted {
+  background: #0E9F6E;
+  color: #FFFFFF;
+}
+
+.btn-flag-report {
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  padding: 5px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.live-reports-stats {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--surface-muted);
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+/* Modal de Reporte (Zero Texto Livre — 5 Categorias) */
+.modal-sheet-tall {
+  max-height: 90vh;
+}
+
+.report-modal-context {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--brand-blue);
+  margin-top: 2px;
+}
+
+.report-encouragement-box {
+  background: linear-gradient(135deg, #ECFDF5 0%, #EFF6FC 100%);
+  border: 1.5px solid #99E3C6;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #065F46;
+  line-height: 1.4;
+}
+
+.report-rules-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.report-categories-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.report-cat-block {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  background: #FAFBFD;
+}
+
+.report-cat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.report-cat-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+}
+
+.report-cat-ttl {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: #EEF2F7;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.report-chips-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.report-tag-chip {
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  line-height: 1.25;
+  transition: all 0.14s ease;
+}
+
+.report-tag-chip.selected {
+  background: var(--brand-navy);
+  border-color: var(--brand-navy);
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(11, 61, 96, 0.25);
+}
+
+.report-modal-footer {
+  position: sticky;
+  bottom: 0;
+  background: #FFFFFF;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-selected-count {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+}
+
+/* Botão de Reclamações e Sugestões (Órgão Oficial) ao final do Quadro */
+.official-complaint-card {
+  margin-top: 12px;
+  background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FC 100%);
+  border: 1.5px solid #C6DDF0;
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.official-complaint-text strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--brand-navy);
+  margin-bottom: 4px;
+}
+
+.official-complaint-text p {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.official-complaint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.btn-official-complaint {
+  flex: 1 1 220px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #0B3D60;
+  color: #FFFFFF;
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 11px 13px;
+  border-radius: 11px;
+  text-align: center;
+}
+
+.btn-official-ombudsman {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFFFFF;
+  border: 1.5px solid #94B8D4;
+  color: var(--brand-navy);
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 10px 12px;
+  border-radius: 11px;
+}
+
+.official-complaint-note {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+/* Aba Notícias Oficiais em Tempo Real */
+.news-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.news-source-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--brand-blue);
+  background: #EFF6FC;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}
+
+.news-toolbar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.news-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 13px;
+  box-shadow: var(--shadow-sm);
+}
+
+.news-card.is-urgent {
+  border-left: 4px solid #DC2626;
+  background: linear-gradient(180deg, #FFFDFD 0%, #FFFFFF 100%);
+}
+
+.news-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.news-cat-badge {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: #EFF6FC;
+  color: #0F5C91;
+}
+
+.news-cat-badge.urgent {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.news-date {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.news-title {
+  margin: 0 0 5px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.news-summary {
+  margin: 0 0 9px;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.news-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.news-source-tag {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* Modal Multi-Cidades */
+.city-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.city-option-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  text-align: left;
+  cursor: pointer;
+}
+
+.city-option-card.is-active {
+  background: #ECFDF5;
+  border-color: #0E9F6E;
+}
+
+.city-option-card.is-soon {
+  opacity: 0.76;
+  cursor: default;
+}
+
+.city-option-name {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.city-option-agency {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.city-status-pill {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.city-status-pill.active {
+  background: #0E9F6E;
+  color: #FFFFFF;
+}
+
+.city-status-pill.soon {
+  background: #E2E8F0;
+  color: #475569;
+}
+
 @media (max-width: 390px) {
-  .app-mode-btn {
-    font-size: 0.66rem;
-    padding: 7px 2px;
+  .app-mode-nav-5 .app-mode-btn {
+    font-size: 0.62rem;
+    padding: 5px 1px;
   }
   .main-tab {
     font-size: 0.76rem;

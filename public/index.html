@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://appassets.androidplatform.net https://tircsis.github.io https://nominatim.openstreetmap.org https://temporeal.pbh.gov.br https://dados.pbh.gov.br https://maps.googleapis.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://appassets.androidplatform.net https://tircsis.github.io https://*.workers.dev https://nominatim.openstreetmap.org https://temporeal.pbh.gov.br https://dados.pbh.gov.br https://maps.googleapis.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="theme-color" content="#0B3D60" />
-  <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, itinerário completo e trajeto no Google Maps das linhas da SUMOB/BHTrans em Belo Horizonte." />
-  <title>Meu Busão — Horários e Itinerários BH (SUMOB/BHTrans)</title>
+  <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, relatos dos passageiros, notícias oficiais, itinerário completo e trajeto no Google Maps." />
+  <title>Meu Busão — Horários, Rotas e Relatos em Tempo Real</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -33,12 +33,12 @@
           </span>
           <span class="brand-text">
             <span class="brand-title">Meu Busão</span>
-            <span class="brand-sub">BH • SUMOB / BHTrans</span>
+            <span class="brand-sub" id="header-city-subtitle">BH • SUMOB / BHTrans</span>
           </span>
         </button>
 
         <div class="header-actions">
-          <div class="live-clock" id="live-clock-box" title="Horário oficial de Belo Horizonte (GMT-3)">
+          <div class="live-clock" id="live-clock-box" title="Horário oficial da cidade">
             <span class="clock-dot" id="clock-dot"></span>
             <span class="clock-time" id="clock-time">--:--</span>
           </div>
@@ -49,7 +49,7 @@
             </svg>
             <span id="header-alarm-count" class="alarm-badge hidden">0</span>
           </button>
-          <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações e sincronização SUMOB">
+          <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações, cidade e sincronização">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -89,14 +89,24 @@
         <div id="search-dropdown" class="search-dropdown hidden" role="listbox" aria-label="Sugestões de linhas"></div>
       </div>
 
-      <!-- Barra de Navegação Principal v1.5 (1 toque para qualquer modo) -->
-      <nav id="app-mode-nav" class="app-mode-nav" role="tablist" aria-label="Modos do Meu Busão">
-        <button class="app-mode-btn active" data-app-mode="browser" type="button">🚌 Linhas</button>
-        <button class="app-mode-btn mode-cta" data-app-mode="route" type="button">🧭 Como Ir</button>
-        <button class="app-mode-btn" data-app-mode="nearby" type="button">📍 Perto</button>
-        <button class="app-mode-btn" data-app-mode="explore" type="button">🗺️ Explore</button>
+      <!-- Barra de Navegação Principal v2.0 (1 toque para qualquer modo) -->
+      <nav id="app-mode-nav" class="app-mode-nav app-mode-nav-5" role="tablist" aria-label="Modos do Meu Busão">
+        <button class="app-mode-btn active" data-app-mode="browser" type="button"><span class="mode-ico">🚌</span><span>Linhas</span></button>
+        <button class="app-mode-btn mode-cta" data-app-mode="route" type="button"><span class="mode-ico">🧭</span><span>Como Ir</span></button>
+        <button class="app-mode-btn" data-app-mode="nearby" type="button"><span class="mode-ico">📍</span><span>Perto</span></button>
+        <button class="app-mode-btn" data-app-mode="explore" type="button"><span class="mode-ico">🗺️</span><span>Explore</span></button>
+        <button class="app-mode-btn" data-app-mode="news" type="button" id="btn-nav-news"><span class="mode-ico">📰</span><span>Notícias</span><span id="nav-news-dot" class="nav-urgent-dot hidden" aria-hidden="true"></span></button>
       </nav>
     </header>
+
+    <!-- Banner de aviso oficial urgente (paralisações, desvios, operações especiais) -->
+    <div id="urgent-news-banner" class="urgent-news-banner hidden" role="status">
+      <button id="btn-open-urgent-news" class="urgent-news-main" type="button">
+        <span class="urgent-pill">⚠️ AVISO OFICIAL</span>
+        <span id="urgent-news-text" class="urgent-news-text"></span>
+      </button>
+      <button id="btn-dismiss-urgent-news" class="urgent-news-close" type="button" aria-label="Fechar aviso">✕</button>
+    </div>
 
     <!-- Banner de horário simulado (quando o usuário testa outro horário) -->
     <div id="sim-time-banner" class="sim-banner hidden">
@@ -289,6 +299,21 @@
             <span aria-hidden="true">→</span>
           </button>
 
+          <!-- v2.0 — RELATOS EM TEMPO REAL DOS PASSAGEIROS (SEM TEXTO LIVRE, TTL DINÂMICO) -->
+          <div id="live-reports-box" class="live-reports-card">
+            <div class="live-reports-head">
+              <div>
+                <h3 class="live-reports-title">🗣️ Como está este ônibus agora?</h3>
+                <span class="live-reports-sub" id="live-reports-sub">Relatos em tempo real de outros passageiros</span>
+              </div>
+              <button id="btn-open-report-modal" class="btn-report-cta" type="button">
+                📣 Reportar
+              </button>
+            </div>
+            <div id="live-reports-list" class="live-reports-list"></div>
+            <div id="live-reports-stats" class="live-reports-stats hidden"></div>
+          </div>
+
           <!-- Resumo do horário clicado (aparece ao tocar numa célula) -->
           <div id="selected-slot-banner" class="selected-slot-banner hidden"></div>
 
@@ -304,6 +329,25 @@
               </div>
             </div>
             <div id="schedule-grid" class="schedule-grid"></div>
+          </div>
+
+          <!-- v2.0 — BOTÃO DE RECLAMAÇÕES E SUGESTÕES (ÓRGÃO OFICIAL) -->
+          <div id="official-complaint-card" class="official-complaint-card">
+            <div class="official-complaint-text">
+              <strong id="official-complaint-title">🏛️ Reclamações e Sugestões Oficiais</strong>
+              <p id="official-complaint-desc">
+                Teve algum problema com atraso, lotação, motorista ou conservação? Registre diretamente no canal oficial da prefeitura para gerar protocolo e fiscalização.
+              </p>
+            </div>
+            <div class="official-complaint-actions">
+              <a id="btn-official-complaint" class="btn-official-complaint" href="https://servicos.pbh.gov.br/" target="_blank" rel="noopener noreferrer">
+                🏛️ Registrar reclamação ou sugestão (PBH / SUMOB) ↗
+              </a>
+              <a id="btn-official-ombudsman" class="btn-official-ombudsman" href="https://prefeitura.pbh.gov.br/ouvidoria" target="_blank" rel="noopener noreferrer">
+                Ouvidoria PBH (156) ↗
+              </a>
+            </div>
+            <span class="official-complaint-note">Você será direcionado ao portal oficial do órgão público (o Meu Busão é um app independente).</span>
           </div>
         </div>
 
@@ -500,6 +544,27 @@
 
         <div id="explore-list" class="explore-list"></div>
       </section>
+
+      <!-- VISÃO 6: NOTÍCIAS OFICIAIS EM TEMPO REAL (PBH / SUMOB / BHTRANS) -->
+      <section id="view-news" class="view-section hidden">
+        <div class="feature-card">
+          <div class="feature-card-head">
+            <div>
+              <h2>📰 Notícias Oficiais do Transporte</h2>
+              <p id="news-intro-sub">Comunicados oficiais sobre paralisações, greves, desvios programados e alterações de horários em tempo real.</p>
+            </div>
+          </div>
+          <div class="news-toolbar">
+            <span class="news-source-pill" id="news-source-label">Fonte: PBH / SUMOB / BHTrans</span>
+            <div class="news-toolbar-actions">
+              <button id="btn-refresh-news" class="btn-ghost-xs" type="button">🔄 Atualizar</button>
+              <a id="btn-open-news-portal" class="btn-ghost-xs" href="https://prefeitura.pbh.gov.br/noticias/transporte-e-transito" target="_blank" rel="noopener noreferrer">Portal oficial ↗</a>
+            </div>
+          </div>
+        </div>
+
+        <div id="news-list" class="news-list"></div>
+      </section>
     </main>
 
     <footer class="app-footer">
@@ -510,7 +575,7 @@
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
         <span aria-hidden="true"> • </span>
-        <a id="footer-apk-link" href="./download/MeuBusao-v1.5.0-release.apk" download="MeuBusao-v1.5.0-release.apk">Baixar App Android (.apk)</a>
+        <a id="footer-apk-link" href="./download/MeuBusao-v2.0.0-release.apk" download="MeuBusao-v2.0.0-release.apk">Baixar App Android (.apk)</a>
       </p>
     </footer>
   </div>
@@ -621,6 +686,16 @@
         </div>
 
         <div class="settings-block">
+          <h3>🌎 Cidade ativa (Multi-Cidades)</h3>
+          <p class="settings-desc" id="settings-city-summary">
+            Cidade atual: <strong>Belo Horizonte (MG)</strong> — SUMOB / BHTrans.
+          </p>
+          <div class="settings-row">
+            <button id="btn-open-city-modal" class="btn-secondary" type="button">Trocar cidade / Ver capitais</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
           <h3>📌 Tela principal (abrir linha direto)</h3>
           <p class="settings-desc" id="settings-startup-summary">
             Escolha uma ou mais linhas para abrir automaticamente ao iniciar o Meu Busão.
@@ -691,10 +766,59 @@
     </div>
   </div>
 
+  <!-- MODAL v2.0: REPORTAR SITUAÇÃO DO ÔNIBUS (OPÇÕES PRÉ-MARCADAS, BLOQUEIO TOTAL DE TEXTO LIVRE) -->
+  <div id="report-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+    <div class="modal-sheet modal-sheet-tall">
+      <div class="modal-head">
+        <div>
+          <h2 id="report-modal-title">📣 Relatar situação do ônibus</h2>
+          <span class="report-modal-context" id="report-modal-context"></span>
+        </div>
+        <button id="btn-close-report-modal" class="icon-btn-dark" type="button" aria-label="Fechar relato">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="report-encouragement-box" class="report-encouragement-box"></div>
+        <p class="report-rules-hint">
+          Selecione até <strong>4 opções</strong> abaixo (sem texto livre, para manter o app seguro e ágil para todos):
+        </p>
+        <div id="report-categories-container" class="report-categories-container"></div>
+        <p id="report-modal-feedback" class="sync-feedback hidden"></p>
+        <div class="report-modal-footer">
+          <span id="report-selected-count" class="report-selected-count">0 selecionada(s)</span>
+          <button id="btn-submit-report" class="btn-plan-primary" type="button" style="width:auto;margin:0;padding:10px 18px;" disabled>
+            Enviar relato agora
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL v2.0: SELEÇÃO DE CIDADE (MULTI-CIDADES) -->
+  <div id="city-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="city-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="city-modal-title">🌎 Escolha sua cidade</h2>
+        <button id="btn-close-city-modal" class="icon-btn-dark" type="button" aria-label="Fechar escolha de cidade">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-desc" style="margin-bottom:4px;">
+          Sua cidade fica salva automaticamente e isola favoritos, alarmes, notícias oficiais, ouvidoria e relatos. Você pode trocar quando quiser em <strong>Configurações</strong>.
+        </p>
+        <div id="city-list-container" class="city-list-container"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./ads-config.js"></script>
   <script src="./bus-art.js"></script>
   <script src="./v15-features.js"></script>
+  <script src="./v2-config.js"></script>
+  <script src="./v2-features.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

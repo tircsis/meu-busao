@@ -250,11 +250,24 @@ def export_static():
     with open(os.path.join(DIST_DIR, "data", "stops_index.json"), "wb") as f:
         f.write(stops_raw)
 
+    # v2.0 — Exportar registro Multi-Cidades (cities.json) e Notícias Oficiais (news_bh.json)
+    cities_src = os.path.join(BASE_DIR, "cities", "registry.json")
+    if os.path.exists(cities_src):
+        shutil.copy2(cities_src, os.path.join(DIST_DIR, "data", "cities.json"))
+
+    from fetch_official_news import fetch_official_news
+
+    news_bh = fetch_official_news("bh")
+    news_raw = json.dumps(news_bh, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with open(os.path.join(DIST_DIR, "data", "news_bh.json"), "wb") as f:
+        f.write(news_raw)
+
     conn.close()
     print(
         f"[export] {len(routes)} linhas exportadas ({total_bytes / (1024*1024):.2f} MB) | "
         f"explore_bh.json ({len(explore_places)} locais, {len(explore_raw)/1024:.1f} KB) | "
-        f"stops_index.json ({len(stops_idx['s'])} paradas, {len(stops_raw)/(1024*1024):.2f} MB)."
+        f"stops_index.json ({len(stops_idx['s'])} paradas, {len(stops_raw)/(1024*1024):.2f} MB) | "
+        f"news_bh.json ({len(news_bh['items'])} notícias, live={news_bh['live']})."
     )
 
 

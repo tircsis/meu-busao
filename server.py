@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -200,7 +201,8 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/sync":
+        path = parsed.path
+        if path == "/api/sync":
             started, msg = run_sync_background()
             self.send_json(
                 {
@@ -211,6 +213,21 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                 }
             )
             return
+
+        if path == "/api/v2/reports":
+            self.handle_v2_create_report()
+            return
+
+        m_confirm = re.match(r"^/api/v2/reports/(\d+)/confirm$", path)
+        if m_confirm:
+            self.handle_v2_vote_report(int(m_confirm.group(1)), "confirm")
+            return
+
+        m_flag = re.match(r"^/api/v2/reports/(\d+)/flag$", path)
+        if m_flag:
+            self.handle_v2_vote_report(int(m_flag.group(1)), "flag")
+            return
+
         self.send_json({"error": "Endpoint não encontrado"}, HTTPStatus.NOT_FOUND)
 
     def do_GET(self):
@@ -236,6 +253,18 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
 
         if path == "/api/realtime":
             self.handle_realtime(qs)
+            return
+
+        if path == "/api/v2/cities":
+            self.handle_v2_cities()
+            return
+
+        if path == "/api/v2/news":
+            self.handle_v2_news(qs)
+            return
+
+        if path == "/api/v2/reports":
+            self.handle_v2_get_reports(qs)
             return
 
         m_itin = re.match(r"^/api/lines/([^/]+)/itinerary$", path)
@@ -579,9 +608,290 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                 "reason": "Feed de tempo real PBH inacessível desta rede no momento (no Android no Brasil o app consulta direto).",
             })
 
+    def _read_json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 65536:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except Exception:
+            return {}
+
+    def handle_v2_cities(self):
+        global _cities_cache
+        if _cities_cache is None:
+            reg_path = os.path.join(BASE_DIR, "cities", "registry.json")
+            with open(reg_path, "r", encoding="utf-8") as f:
+                _cities_cache = json.load(f)
+        self.send_json(_cities_cache)
+
+    def handle_v2_news(self, qs):
+        global _news_cache
+        city_id = (qs.get("city", ["bh"])[0] or "bh").strip().lower()
+        now = time.time()
+        cached = _news_cache.get(city_id)
+        if cached and (now - cached[0]) < 900:
+            self.send_json(cached[1])
+            return
+        from fetch_official_news import fetch_official_news
+        data = fetch_official_news(city_id)
+        _news_cache[city_id] = (now, data)
+        self.send_json(data)
+
+    def handle_v2_get_reports(self, qs):
+        city_id = (qs.get("city", ["bh"])[0] or "bh").strip().lower()
+        line_code = re.sub(r"[^A-Z0-9_-]", "", (qs.get("line", [""])[0] or "").strip().upper())[:20]
+        if city_id not in V2_VALID_CITIES or not line_code:
+            self.send_json({"error": "Parâmetros city e line obrigatórios."}, HTTPStatus.BAD_REQUEST)
+            return
+
+        now = int(time.time())
+        seven_days_ago = now - 7 * 86400
+        conn = get_db()
+        try:
+            ensure_v2_reports_tables(conn)
+            active = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT id, city_id, line_code, direction_key, slot_time, tag_id, category,
+                           ttl_min, created_at, updated_at, expires_at, confirmations
+                    FROM v2_reports
+                    WHERE city_id = ? AND line_code = ? AND expires_at > ? AND flags_count < 5
+                    ORDER BY updated_at DESC
+                    LIMIT 30
+                    """,
+                    (city_id, line_code, now),
+                ).fetchall()
+            ]
+            stats_7d = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT tag_id, category, COUNT(*) AS reports_count, SUM(confirmations) AS total_confirmations
+                    FROM v2_reports
+                    WHERE city_id = ? AND line_code = ? AND created_at >= ? AND flags_count < 5
+                    GROUP BY tag_id, category
+                    ORDER BY total_confirmations DESC
+                    LIMIT 5
+                    """,
+                    (city_id, line_code, seven_days_ago),
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+
+        self.send_json({
+            "city_id": city_id,
+            "line_code": line_code,
+            "server_now": now,
+            "active": active,
+            "stats_7d": stats_7d,
+        })
+
+    def handle_v2_create_report(self):
+        body = self._read_json_body()
+        city_id = str(body.get("city_id") or "bh").strip().lower()
+        line_code = re.sub(r"[^A-Z0-9_-]", "", str(body.get("line_code") or "").strip().upper())[:20]
+        direction_key = str(body.get("direction_key") or "").strip()[:140]
+        slot_raw = str(body.get("slot_time") or "").strip()
+        slot_time = slot_raw if re.match(r"^\d{2}:\d{2}$", slot_raw) else ""
+        avg_dur = int(body.get("avg_duration_min") or 0)
+        dev_raw = str(body.get("device_hash") or self.client_address[0] or "anon")
+        device_hash = re.sub(r"[^a-zA-Z0-9_-]", "", dev_raw)[:64] or "anon"
+
+        if city_id not in V2_VALID_CITIES or not line_code:
+            self.send_json({"error": "Cidade ou linha inválida."}, HTTPStatus.BAD_REQUEST)
+            return
+
+        raw_tags = body.get("tags") if isinstance(body.get("tags"), list) else ([body.get("tag_id")] if body.get("tag_id") else [])
+        tags = []
+        for t in raw_tags:
+            k = str(t or "").strip()
+            if k in V2_TAG_CATALOG and k not in tags:
+                tags.append(k)
+            if len(tags) >= 4:
+                break
+        if not tags:
+            self.send_json({"error": "Selecione pelo menos uma opção pré-preenchida válida."}, HTTPStatus.BAD_REQUEST)
+            return
+
+        now = int(time.time())
+        processed = []
+        conn = get_db()
+        try:
+            ensure_v2_reports_tables(conn)
+            for tag_id in tags:
+                cat, base_ttl = V2_TAG_CATALOG[tag_id]
+                ttl_min = base_ttl
+                if ((cat == "pontualidade" and base_ttl >= 60) or cat == "motorista") and avg_dur >= 35:
+                    ttl_min = max(60, min(90, avg_dur))
+                expires_at = now + ttl_min * 60
+
+                existing = conn.execute(
+                    """
+                    SELECT id, confirmations FROM v2_reports
+                    WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ?
+                      AND expires_at > ? AND flags_count < 5
+                    ORDER BY updated_at DESC LIMIT 1
+                    """,
+                    (city_id, line_code, tag_id, slot_time, now),
+                ).fetchone()
+
+                if existing:
+                    cur = conn.execute(
+                        "INSERT OR IGNORE INTO v2_report_votes (report_id, device_hash, vote_type, created_at) VALUES (?, ?, 'confirm', ?)",
+                        (existing["id"], device_hash, now),
+                    )
+                    inc = 1 if cur.rowcount > 0 else 0
+                    conn.execute(
+                        "UPDATE v2_reports SET confirmations = confirmations + ?, updated_at = ?, expires_at = ? WHERE id = ?",
+                        (inc, now, expires_at, existing["id"]),
+                    )
+                    processed.append({"id": existing["id"], "tag_id": tag_id, "action": "renewed"})
+                else:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO v2_reports
+                        (city_id, line_code, direction_key, slot_time, tag_id, category, ttl_min,
+                         created_at, updated_at, expires_at, confirmations, flags_count, device_hash)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
+                        """,
+                        (city_id, line_code, direction_key, slot_time, tag_id, cat, ttl_min, now, now, expires_at, device_hash),
+                    )
+                    new_id = cur.lastrowid
+                    conn.execute(
+                        "INSERT OR IGNORE INTO v2_report_votes (report_id, device_hash, vote_type, created_at) VALUES (?, ?, 'confirm', ?)",
+                        (new_id, device_hash, now),
+                    )
+                    processed.append({"id": new_id, "tag_id": tag_id, "action": "created"})
+            conn.commit()
+        finally:
+            conn.close()
+
+        self.send_json({"ok": True, "server_now": now, "processed": processed}, HTTPStatus.CREATED)
+
+    def handle_v2_vote_report(self, report_id: int, vote_type: str):
+        body = self._read_json_body()
+        dev_raw = str(body.get("device_hash") or self.client_address[0] or "anon")
+        device_hash = re.sub(r"[^a-zA-Z0-9_-]", "", dev_raw)[:64] or "anon"
+        now = int(time.time())
+
+        conn = get_db()
+        try:
+            ensure_v2_reports_tables(conn)
+            row = conn.execute(
+                "SELECT id, ttl_min, confirmations, flags_count FROM v2_reports WHERE id = ? AND expires_at > ?",
+                (report_id, now),
+            ).fetchone()
+            if not row:
+                self.send_json({"error": "Alerta já expirou ou não encontrado."}, HTTPStatus.NOT_FOUND)
+                return
+
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO v2_report_votes (report_id, device_hash, vote_type, created_at) VALUES (?, ?, ?, ?)",
+                (report_id, device_hash, vote_type, now),
+            )
+            changed = cur.rowcount > 0
+            if vote_type == "confirm":
+                new_exp = now + int(row["ttl_min"] or 45) * 60
+                conn.execute(
+                    "UPDATE v2_reports SET confirmations = confirmations + ?, updated_at = ?, expires_at = ? WHERE id = ?",
+                    (1 if changed else 0, now, new_exp, report_id),
+                )
+                conn.commit()
+                self.send_json({
+                    "ok": True,
+                    "already_voted": not changed,
+                    "confirmations": int(row["confirmations"]) + (1 if changed else 0),
+                    "expires_at": new_exp,
+                })
+            else:
+                conn.execute(
+                    "UPDATE v2_reports SET flags_count = flags_count + ? WHERE id = ?",
+                    (1 if changed else 0, report_id),
+                )
+                conn.commit()
+                self.send_json({"ok": True, "already_voted": not changed})
+        finally:
+            conn.close()
+
+
+V2_VALID_CITIES = {"bh", "sp", "rj", "vix", "cwb", "poa", "bsb"}
+
+V2_TAG_CATALOG = {
+    # Lotação (35–45 min)
+    "lot_vazio": ("lotacao", 35),
+    "lot_sentado": ("lotacao", 35),
+    "lot_cheio": ("lotacao", 40),
+    "lot_superlotado": ("lotacao", 45),
+    # Pontualidade e Trajeto (40–90 min)
+    "pont_no_horario": ("pontualidade", 40),
+    "pont_atraso": ("pontualidade", 75),
+    "pont_transito_lento": ("pontualidade", 40),
+    "pont_desvio": ("pontualidade", 75),
+    "pont_quebrou": ("pontualidade", 90),
+    # Conforto e Estrutura (150–240 min)
+    "conf_limpo": ("conforto", 180),
+    "conf_sujo": ("conforto", 180),
+    "conf_mau_cheiro": ("conforto", 150),
+    "conf_ar_ok": ("conforto", 180),
+    "conf_ar_quebrado": ("conforto", 240),
+    "conf_goteira": ("conforto", 180),
+    "conf_validador": ("conforto", 240),
+    "conf_elevador_pcd": ("conforto", 240),
+    # Motorista (75 min)
+    "mot_educado": ("motorista", 75),
+    "mot_maleducado": ("motorista", 75),
+    "mot_acelerando": ("motorista", 75),
+    "mot_nao_parou": ("motorista", 75),
+    # Segurança e Convivência (35–45 min)
+    "seg_tranquila": ("seguranca", 40),
+    "seg_confusao": ("seguranca", 40),
+    "seg_furto": ("seguranca", 45),
+    "seg_som_alto": ("seguranca", 35),
+}
+
+
+def ensure_v2_reports_tables(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS v2_reports (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          city_id TEXT NOT NULL DEFAULT 'bh',
+          line_code TEXT NOT NULL,
+          direction_key TEXT NOT NULL DEFAULT '',
+          slot_time TEXT NOT NULL DEFAULT '',
+          tag_id TEXT NOT NULL,
+          category TEXT NOT NULL,
+          ttl_min INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          confirmations INTEGER NOT NULL DEFAULT 1,
+          flags_count INTEGER NOT NULL DEFAULT 0,
+          device_hash TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_v2_reports_active ON v2_reports (city_id, line_code, expires_at);
+        CREATE TABLE IF NOT EXISTS v2_report_votes (
+          report_id INTEGER NOT NULL,
+          device_hash TEXT NOT NULL,
+          vote_type TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (report_id, device_hash, vote_type)
+        );
+        """
+    )
+
 
 _explore_cache = None
 _stops_index_cache = None
+_cities_cache = None
+_news_cache = {}
 
 
 def main():

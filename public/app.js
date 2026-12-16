@@ -59,6 +59,17 @@
     liveBusTimer: null,
     lastNextBusShare: null,
 
+    // v2.0 — Reportes Colaborativos, Notícias Oficiais, Ouvidoria e Multi-Cidades
+    cityId: "bh",
+    citiesRegistry: null,
+    activeCity: null,
+    newsData: null,
+    urgentNewsDismissed: false,
+    lineReports: null,
+    reportModalSlotTime: "",
+    selectedReportTags: [],
+    reportEncourageIdx: 0,
+
     simulatedMinutes: null, // null = tempo real BH
     serverMeta: null,
   };
@@ -68,6 +79,7 @@
 
   const el = {
     btnHome: $("btn-home"),
+    headerCitySubtitle: $("header-city-subtitle"),
     clockBox: $("live-clock-box"),
     clockTime: $("clock-time"),
     btnAlarmsHeader: $("btn-alarms-header"),
@@ -79,6 +91,12 @@
     btnOpenList: $("btn-open-list"),
     searchDropdown: $("search-dropdown"),
     appModeNav: $("app-mode-nav"),
+    navNewsDot: $("nav-news-dot"),
+
+    urgentNewsBanner: $("urgent-news-banner"),
+    btnOpenUrgentNews: $("btn-open-urgent-news"),
+    urgentNewsText: $("urgent-news-text"),
+    btnDismissUrgentNews: $("btn-dismiss-urgent-news"),
 
     simBanner: $("sim-time-banner"),
     simTimeLabel: $("sim-time-label"),
@@ -94,6 +112,7 @@
     viewRoutePlanner: $("view-route-planner"),
     viewNearby: $("view-nearby"),
     viewExplore: $("view-explore"),
+    viewNews: $("view-news"),
 
     quickSection: $("quick-access-section"),
     quickTitle: $("quick-access-title"),
@@ -126,6 +145,8 @@
     directionTabs: $("direction-tabs"),
     tripLegSwitcher: $("trip-leg-switcher"),
 
+    settingsCitySummary: $("settings-city-summary"),
+    btnOpenCityModal: $("btn-open-city-modal"),
     settingsStartupSummary: $("settings-startup-summary"),
     btnOpenStartupManager: $("btn-open-startup-manager"),
     startupModal: $("startup-modal"),
@@ -153,10 +174,17 @@
     nextBusNeighbors: $("next-bus-neighbors"),
     myStopEtaCard: $("my-stop-eta-card"),
     btnPromptMyStop: $("btn-prompt-my-stop"),
+    liveReportsBox: $("live-reports-box"),
+    liveReportsSub: $("live-reports-sub"),
+    btnOpenReportModal: $("btn-open-report-modal"),
+    liveReportsList: $("live-reports-list"),
+    liveReportsStats: $("live-reports-stats"),
     selectedSlotBanner: $("selected-slot-banner"),
     scheduleHeading: $("schedule-heading"),
     scheduleSummaryText: $("schedule-summary-text"),
     scheduleGrid: $("schedule-grid"),
+    btnOfficialComplaint: $("btn-official-complaint"),
+    btnOfficialOmbudsman: $("btn-official-ombudsman"),
 
     btnSeeRouteMap: $("btn-see-route-map"),
     itinFilterInput: $("itin-filter-input"),
@@ -196,6 +224,25 @@
     exploreCountTurismo: $("explore-count-turismo"),
     exploreRegionSelect: $("explore-region-select"),
     exploreList: $("explore-list"),
+
+    // v2.0 — Notícias Oficiais, Modal de Reportes e Modal Multi-Cidades
+    newsSourceLabel: $("news-source-label"),
+    btnRefreshNews: $("btn-refresh-news"),
+    btnOpenNewsPortal: $("btn-open-news-portal"),
+    newsList: $("news-list"),
+
+    reportModal: $("report-modal"),
+    reportModalContext: $("report-modal-context"),
+    btnCloseReportModal: $("btn-close-report-modal"),
+    reportEncouragementBox: $("report-encouragement-box"),
+    reportCategoriesContainer: $("report-categories-container"),
+    reportModalFeedback: $("report-modal-feedback"),
+    reportSelectedCount: $("report-selected-count"),
+    btnSubmitReport: $("btn-submit-report"),
+
+    cityModal: $("city-modal"),
+    btnCloseCityModal: $("btn-close-city-modal"),
+    cityListContainer: $("city-list-container"),
 
     alarmModal: $("alarm-modal"),
     btnCloseAlarmModal: $("btn-close-alarm-modal"),
@@ -536,6 +583,7 @@
     if (el.viewRoutePlanner) el.viewRoutePlanner.classList.add("hidden");
     if (el.viewNearby) el.viewNearby.classList.add("hidden");
     if (el.viewExplore) el.viewExplore.classList.add("hidden");
+    if (el.viewNews) el.viewNews.classList.add("hidden");
   }
 
   async function showAppMode(mode) {
@@ -574,6 +622,15 @@
       }
       await loadExploreData().catch(() => null);
       renderExploreList();
+      return;
+    }
+
+    if (mode === "news") {
+      state.currentView = "news";
+      el.viewNews.classList.remove("hidden");
+      updateAppModeNavUI("news");
+      window.scrollTo({ top: 0, behavior: "instant" });
+      await loadAndRenderNews(false);
       return;
     }
 
@@ -668,6 +725,9 @@
       renderLineHeader();
       setActiveTab("schedule");
       renderSchedulePanel(true);
+
+      // Carrega relatos em tempo real dos passageiros para esta linha
+      refreshLineReports();
 
       // Pré-carrega o itinerário em segundo plano (se modo API)
       if (!isStatic && state.activeDirectionKey) {
@@ -1649,6 +1709,7 @@
     el.selectedSlotBanner.innerHTML = `
       <span>${mainTxt}${extraStr}</span>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button type="button" id="btn-slot-report" class="slot-alarm-mini" style="background:#0B3D60;color:#fff;border-color:#0B3D60;">📣 Reportar</button>
         <button type="button" id="btn-slot-create-alarm" class="slot-alarm-mini">🔔 Alarme</button>
         <button type="button" id="btn-close-slot-banner" class="clear-btn" aria-label="Fechar">✕</button>
       </div>
@@ -1658,6 +1719,11 @@
     document.querySelectorAll(".time-slot.selected-slot").forEach((b) => b.classList.remove("selected-slot"));
     const btn = el.scheduleGrid.querySelector(`[data-slot-idx="${idx}"]`);
     if (btn) btn.classList.add("selected-slot");
+
+    const reportSlotBtn = $("btn-slot-report");
+    if (reportSlotBtn) {
+      reportSlotBtn.addEventListener("click", () => openReportModal(slot.time));
+    }
 
     const alarmBtn = $("btn-slot-create-alarm");
     if (alarmBtn) {
@@ -3867,19 +3933,477 @@
   }
 
   /* ------------------------------------------------------------------------
+     v2.0 — Reportes Colaborativos, Notícias Oficiais, Ouvidoria e Multi-Cidades
+     ------------------------------------------------------------------------ */
+
+  function getActiveCityObj() {
+    const v2 = window.MEUBUSAO_V2;
+    if (state.activeCity) return state.activeCity;
+    return (v2 && v2.DEFAULT_BH_CITY) || {
+      id: "bh",
+      name: "Belo Horizonte",
+      state: "MG",
+      label: "Belo Horizonte (MG)",
+      agency: "SUMOB / BHTrans",
+      complaint_label: "Registrar reclamação ou sugestão (PBH / SUMOB)",
+      complaint_url: "https://servicos.pbh.gov.br/",
+      ombudsman_label: "Ouvidoria PBH (156)",
+      ombudsman_url: "https://prefeitura.pbh.gov.br/ouvidoria",
+      news_source_name: "PBH / SUMOB / BHTrans",
+      news_source_url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
+    };
+  }
+
+  function applyActiveCityUI() {
+    const city = getActiveCityObj();
+    if (el.headerCitySubtitle) {
+      el.headerCitySubtitle.textContent = `${city.id.toUpperCase()} • ${city.agency}`;
+    }
+    if (el.settingsCitySummary) {
+      el.settingsCitySummary.innerHTML = `Cidade atual: <strong>${escapeHtml(city.label)}</strong> — ${escapeHtml(city.agency)}.`;
+    }
+    if (el.btnOfficialComplaint) {
+      el.btnOfficialComplaint.href = city.complaint_url || "https://servicos.pbh.gov.br/";
+      el.btnOfficialComplaint.textContent = `🏛️ ${city.complaint_label || "Registrar reclamação ou sugestão"} ↗`;
+    }
+    if (el.btnOfficialOmbudsman) {
+      el.btnOfficialOmbudsman.href = city.ombudsman_url || "https://prefeitura.pbh.gov.br/ouvidoria";
+      el.btnOfficialOmbudsman.textContent = `${city.ombudsman_label || "Ouvidoria"} ↗`;
+    }
+    if (el.newsSourceLabel) {
+      el.newsSourceLabel.textContent = `Fonte: ${city.news_source_name || city.agency}`;
+    }
+    if (el.btnOpenNewsPortal && city.news_source_url) {
+      el.btnOpenNewsPortal.href = city.news_source_url;
+    }
+  }
+
+  async function initCities() {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2) return;
+    const isStatic = await detectDataMode();
+    state.citiesRegistry = await v2.loadCitiesRegistry(isStatic, fetchStaticJSON);
+    const saved = v2.getSavedCityId();
+    const list = (state.citiesRegistry && state.citiesRegistry.cities) || [v2.DEFAULT_BH_CITY];
+
+    const chosenId = saved && list.some((c) => c.id === saved && c.status === "active") ? saved : "bh";
+    state.cityId = chosenId;
+    state.activeCity = list.find((c) => c.id === chosenId) || v2.DEFAULT_BH_CITY;
+    applyActiveCityUI();
+
+    // No primeiro acesso de um usuário novo (sem cidade salva e sem favoritos/linhas iniciais prévias),
+    // exibe a tela de escolha de cidade (salva persistentemente ao escolher ou fechar)
+    const params = new URLSearchParams(window.location.search);
+    if (!saved) {
+      if (state.favorites.length === 0 && state.startupLines.length === 0 && !params.get("linha")) {
+        openCityModal();
+      } else {
+        v2.saveCityId("bh");
+      }
+    }
+  }
+
+  function openCityModal() {
+    if (!el.cityModal || !el.cityListContainer) return;
+    closeSettingsModal();
+    const v2 = window.MEUBUSAO_V2;
+    const list = (state.citiesRegistry && state.citiesRegistry.cities) || [v2.DEFAULT_BH_CITY];
+    el.cityListContainer.innerHTML = list
+      .map((c) => {
+        const isCurrent = c.id === state.cityId;
+        const isActive = c.status === "active";
+        const pillHtml = isCurrent
+          ? `<span class="city-status-pill active">✓ Ativa</span>`
+          : isActive
+            ? `<span class="city-status-pill active">Selecionar</span>`
+            : `<span class="city-status-pill soon">Em breve</span>`;
+        return `
+          <button class="city-option-card ${isCurrent ? "is-active" : ""} ${!isActive ? "is-soon" : ""}" type="button" data-city-pick="${escapeHtml(c.id)}" ${!isActive ? "disabled" : ""}>
+            <span>
+              <span class="city-option-name">📍 ${escapeHtml(c.label)}</span>
+              <span class="city-option-agency">${escapeHtml(c.agency)}${c.bundled ? " • Base offline embutida" : " • Download sob demanda na v2.x"}</span>
+            </span>
+            ${pillHtml}
+          </button>
+        `;
+      })
+      .join("");
+    el.cityModal.classList.remove("hidden");
+  }
+
+  function closeCityModal() {
+    if (window.MEUBUSAO_V2 && !window.MEUBUSAO_V2.getSavedCityId()) {
+      window.MEUBUSAO_V2.saveCityId(state.cityId || "bh");
+    }
+    if (el.cityModal) el.cityModal.classList.add("hidden");
+  }
+
+  /* ---- Notícias Oficiais em Tempo Real ---- */
+
+  function renderUrgentNewsBanner() {
+    if (!el.urgentNewsBanner || !state.newsData) return;
+    const items = state.newsData.items || [];
+    const urgent = items.find((i) => i.urgent);
+    if (el.navNewsDot) {
+      el.navNewsDot.classList.toggle("hidden", !urgent);
+    }
+    if (urgent && !state.urgentNewsDismissed) {
+      if (el.urgentNewsText) el.urgentNewsText.textContent = urgent.title;
+      el.urgentNewsBanner.classList.remove("hidden");
+    } else {
+      el.urgentNewsBanner.classList.add("hidden");
+    }
+  }
+
+  async function loadAndRenderNews(forceRefresh = false) {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2) return;
+    if (el.newsList && (!state.newsData || forceRefresh)) {
+      el.newsList.innerHTML = `<div class="loading-box">Buscando comunicados oficiais de transporte...</div>`;
+    }
+    if (!state.newsData || forceRefresh) {
+      const isStatic = await detectDataMode();
+      state.newsData = await v2.loadOfficialNews(state.cityId, isStatic, fetchStaticJSON);
+    }
+    renderUrgentNewsBanner();
+
+    if (!el.newsList) return;
+    const items = (state.newsData && state.newsData.items) || [];
+    if (!items.length) {
+      const city = getActiveCityObj();
+      el.newsList.innerHTML = `
+        <div class="empty-state">
+          Nenhum comunicado carregado no momento. Você pode consultar diretamente o portal oficial:
+          <div style="margin-top:10px;">
+            <a class="btn-route-gmaps" href="${escapeHtml(city.news_source_url || "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito")}" target="_blank" rel="noopener noreferrer">Abrir portal oficial ↗</a>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    el.newsList.innerHTML = items
+      .map(
+        (n) => `
+        <article class="news-card ${n.urgent ? "is-urgent" : ""}">
+          <div class="news-card-meta">
+            <span class="news-cat-badge ${n.urgent ? "urgent" : ""}">${n.urgent ? "⚠️ DESTAQUE • " : ""}${escapeHtml(n.category || "Comunicado Oficial")}</span>
+            <span class="news-date">${escapeHtml(n.published_label || "")}</span>
+          </div>
+          <h3 class="news-title">${escapeHtml(n.title)}</h3>
+          <p class="news-summary">${escapeHtml(n.summary || "")}</p>
+          <div class="news-card-footer">
+            <span class="news-source-tag">🏛️ ${escapeHtml(n.source || "Fonte Oficial")}</span>
+            <a class="btn-route-gmaps" href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">Ler comunicado oficial ↗</a>
+          </div>
+        </article>
+      `
+      )
+      .join("");
+  }
+
+  /* ---- Reportes em Tempo Real dos Passageiros (Zero Texto Livre + TTL Dinâmico) ---- */
+
+  async function refreshLineReports() {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2 || !state.lineData || !el.liveReportsList) return;
+    const lineCode = state.lineData.route.short_name;
+    const isStatic = await detectDataMode();
+
+    el.liveReportsList.innerHTML = `<div class="reports-empty-hint">Carregando relatos ativos da linha ${escapeHtml(lineCode)}...</div>`;
+    const data = await v2.fetchLineReports(state.cityId, lineCode, isStatic);
+    state.lineReports = data;
+    renderLineReports();
+  }
+
+  function renderLineReports() {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2 || !el.liveReportsList || !state.lineReports) return;
+    const { active = [], stats_7d = [], server_now, source } = state.lineReports;
+    const lineCode = state.lineData && state.lineData.route ? state.lineData.route.short_name : "";
+
+    if (el.liveReportsSub) {
+      if (source === "cloud") {
+        el.liveReportsSub.textContent = "Conectado em tempo real com outros passageiros";
+      } else if (source === "local_server") {
+        el.liveReportsSub.textContent = "Relatos ao vivo dos passageiros nesta linha";
+      } else {
+        el.liveReportsSub.textContent = "Relatos estruturados (modo local offline ativo)";
+      }
+    }
+
+    if (!active.length) {
+      el.liveReportsList.innerHTML = `
+        <div class="reports-empty-hint">
+          Nenhum relato ativo na linha <strong>${escapeHtml(lineCode)}</strong> agora. Está no ônibus ou no ponto? Toque em <strong>📣 Reportar</strong> para avisar outros passageiros!
+        </div>
+      `;
+    } else {
+      el.liveReportsList.innerHTML = active
+        .map((r) => {
+          const tag = v2.TAG_BY_ID[r.tag_id];
+          if (!tag) return "";
+          const fresh = v2.formatAgoAndFreshness(r, server_now);
+          const slotPart = r.slot_time ? ` • Ônibus das ${escapeHtml(r.slot_time)}` : "";
+          const conf = Number(r.confirmations || 1);
+          const confLabel = conf === 1 ? "1 relato" : `${conf} confirmações`;
+          const alreadyConfirmed = v2.hasVotedLocal(r.id, "confirm");
+          return `
+            <div class="report-item tone-${escapeHtml(tag.tone)} ${fresh.freshnessClass}">
+              <div class="report-item-main">
+                <div class="report-item-label">${tag.icon} ${escapeHtml(tag.label)}</div>
+                <div class="report-item-meta">${escapeHtml(fresh.agoLabel)} • ${confLabel}${slotPart} • expira em ~${fresh.remainingMin} min</div>
+              </div>
+              <div class="report-item-actions">
+                <button class="btn-confirm-report ${alreadyConfirmed ? "is-voted" : ""}" type="button" data-confirm-report="${r.id}" title="Confirmar que ainda está assim (renova o tempo)">
+                  ✓ Ainda está (${conf})
+                </button>
+                <button class="btn-flag-report" type="button" data-flag-report="${r.id}" title="Sinalizar alerta incorreto" aria-label="Sinalizar alerta incorreto">⚑</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    if (el.liveReportsStats) {
+      if (stats_7d && stats_7d.length > 0) {
+        const topSummary = stats_7d
+          .slice(0, 3)
+          .map((s) => {
+            const t = v2.TAG_BY_ID[s.tag_id];
+            return t ? `<strong>${escapeHtml(t.label)}</strong> (${s.total_confirmations}×)` : "";
+          })
+          .filter(Boolean)
+          .join(" • ");
+        if (topSummary) {
+          el.liveReportsStats.innerHTML = `📊 <strong>Histórico (7 dias):</strong> ${topSummary}`;
+          el.liveReportsStats.classList.remove("hidden");
+        } else {
+          el.liveReportsStats.classList.add("hidden");
+        }
+      } else {
+        el.liveReportsStats.classList.add("hidden");
+      }
+    }
+  }
+
+  function openReportModal(slotTime = "") {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2 || !el.reportModal || !state.lineData) return;
+
+    state.reportModalSlotTime = slotTime || "";
+    state.selectedReportTags = [];
+
+    const route = state.lineData.route;
+    const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+    if (el.reportModalContext) {
+      const slotTxt = slotTime ? ` • Horário ${slotTime}` : " • Viagem atual";
+      el.reportModalContext.textContent = `Linha ${route.short_name}${slotTxt}${dirObj ? ` (${dirObj.mode_label})` : ""}`;
+    }
+
+    // Alterna entre as duas mensagens de incentivo ao feedback
+    const msg = v2.ENCOURAGEMENT_MESSAGES[state.reportEncourageIdx % v2.ENCOURAGEMENT_MESSAGES.length];
+    state.reportEncourageIdx += 1;
+    if (el.reportEncouragementBox) {
+      el.reportEncouragementBox.textContent = `💚 ${msg}`;
+    }
+
+    if (el.reportModalFeedback) {
+      el.reportModalFeedback.classList.add("hidden");
+    }
+
+    renderReportCategoryChips();
+    updateReportSubmitState();
+    el.reportModal.classList.remove("hidden");
+  }
+
+  function closeReportModal() {
+    if (el.reportModal) el.reportModal.classList.add("hidden");
+  }
+
+  function renderReportCategoryChips() {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2 || !el.reportCategoriesContainer) return;
+    el.reportCategoriesContainer.innerHTML = v2.REPORT_CATEGORIES.map((cat) => {
+      const chipsHtml = cat.tags
+        .map((t) => {
+          const isSel = state.selectedReportTags.includes(t.id);
+          return `<button class="report-tag-chip ${isSel ? "selected" : ""}" type="button" data-report-tag="${escapeHtml(t.id)}">${t.icon} ${escapeHtml(t.label)}</button>`;
+        })
+        .join("");
+      return `
+        <div class="report-cat-block">
+          <div class="report-cat-head">
+            <span class="report-cat-title">${escapeHtml(cat.title)}</span>
+            <span class="report-cat-ttl">${escapeHtml(cat.ttlHint)}</span>
+          </div>
+          <div class="report-chips-grid">${chipsHtml}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function updateReportSubmitState() {
+    const count = state.selectedReportTags.length;
+    if (el.reportSelectedCount) {
+      el.reportSelectedCount.textContent = `${count} de 4 selecionada(s)`;
+    }
+    if (el.btnSubmitReport) {
+      el.btnSubmitReport.disabled = count === 0;
+    }
+  }
+
+  async function submitSelectedReports() {
+    const v2 = window.MEUBUSAO_V2;
+    if (!v2 || !state.lineData || state.selectedReportTags.length === 0) return;
+
+    el.btnSubmitReport.disabled = true;
+    el.btnSubmitReport.textContent = "Enviando...";
+    const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
+    const isStatic = await detectDataMode();
+
+    const res = await v2.submitLineReports(
+      {
+        city_id: state.cityId,
+        line_code: state.lineData.route.short_name,
+        direction_key: state.activeDirectionKey || "",
+        slot_time: state.reportModalSlotTime || "",
+        avg_duration_min: dirObj ? Number(dirObj.avg_duration_min || 0) : 0,
+        tags: state.selectedReportTags.slice(0, 4),
+      },
+      isStatic
+    );
+
+    el.btnSubmitReport.textContent = "Enviar relato agora";
+    if (!res || !res.ok) {
+      if (el.reportModalFeedback) {
+        el.reportModalFeedback.textContent = (res && res.error) || "Não foi possível enviar agora.";
+        el.reportModalFeedback.classList.remove("hidden");
+      }
+      el.btnSubmitReport.disabled = false;
+      return;
+    }
+
+    closeReportModal();
+    await refreshLineReports();
+  }
+
+  function bindV2Events() {
+    // Banner de aviso oficial urgente
+    if (el.btnOpenUrgentNews) {
+      el.btnOpenUrgentNews.addEventListener("click", () => showAppMode("news"));
+    }
+    if (el.btnDismissUrgentNews) {
+      el.btnDismissUrgentNews.addEventListener("click", () => {
+        state.urgentNewsDismissed = true;
+        if (el.urgentNewsBanner) el.urgentNewsBanner.classList.add("hidden");
+      });
+    }
+
+    // Notícias: atualizar manualmente
+    if (el.btnRefreshNews) {
+      el.btnRefreshNews.addEventListener("click", () => loadAndRenderNews(true));
+    }
+
+    // Relatos dos passageiros: abrir modal, confirmar ("Ainda está assim") e sinalizar
+    if (el.btnOpenReportModal) {
+      el.btnOpenReportModal.addEventListener("click", () => openReportModal(""));
+    }
+    if (el.btnCloseReportModal) {
+      el.btnCloseReportModal.addEventListener("click", closeReportModal);
+    }
+    if (el.reportModal) {
+      el.reportModal.addEventListener("click", (e) => {
+        if (e.target === el.reportModal) closeReportModal();
+      });
+    }
+    if (el.reportCategoriesContainer) {
+      el.reportCategoriesContainer.addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-report-tag]");
+        if (!chip) return;
+        const tagId = chip.dataset.reportTag;
+        const idx = state.selectedReportTags.indexOf(tagId);
+        if (idx >= 0) {
+          state.selectedReportTags.splice(idx, 1);
+          chip.classList.remove("selected");
+        } else if (state.selectedReportTags.length < 4) {
+          state.selectedReportTags.push(tagId);
+          chip.classList.add("selected");
+        }
+        updateReportSubmitState();
+      });
+    }
+    if (el.btnSubmitReport) {
+      el.btnSubmitReport.addEventListener("click", submitSelectedReports);
+    }
+    if (el.liveReportsList) {
+      el.liveReportsList.addEventListener("click", async (e) => {
+        const confirmBtn = e.target.closest("[data-confirm-report]");
+        if (confirmBtn && window.MEUBUSAO_V2) {
+          confirmBtn.disabled = true;
+          const isStatic = await detectDataMode();
+          await window.MEUBUSAO_V2.voteReport(Number(confirmBtn.dataset.confirmReport), "confirm", isStatic);
+          await refreshLineReports();
+          return;
+        }
+        const flagBtn = e.target.closest("[data-flag-report]");
+        if (flagBtn && window.MEUBUSAO_V2) {
+          flagBtn.disabled = true;
+          const isStatic = await detectDataMode();
+          await window.MEUBUSAO_V2.voteReport(Number(flagBtn.dataset.flagReport), "flag", isStatic);
+          await refreshLineReports();
+        }
+      });
+    }
+
+    // Modal Multi-Cidades (via Configurações)
+    if (el.btnOpenCityModal) {
+      el.btnOpenCityModal.addEventListener("click", openCityModal);
+    }
+    if (el.btnCloseCityModal) {
+      el.btnCloseCityModal.addEventListener("click", closeCityModal);
+    }
+    if (el.cityModal) {
+      el.cityModal.addEventListener("click", (e) => {
+        if (e.target === el.cityModal) closeCityModal();
+      });
+    }
+    if (el.cityListContainer) {
+      el.cityListContainer.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-city-pick]");
+        if (!btn || btn.disabled) return;
+        const pickedId = btn.dataset.cityPick;
+        const list = (state.citiesRegistry && state.citiesRegistry.cities) || [];
+        const found = list.find((c) => c.id === pickedId && c.status === "active");
+        if (!found) return;
+        state.cityId = found.id;
+        state.activeCity = found;
+        if (window.MEUBUSAO_V2) window.MEUBUSAO_V2.saveCityId(found.id);
+        applyActiveCityUI();
+        closeCityModal();
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
   async function init() {
     bindEvents();
     bindV15Events();
+    bindV2Events();
     bindBillingEvents();
     syncBillingFromNative();
     initWebAdSenseBanner();
     updateAlarmHeaderBadge();
     startLiveTimers();
     setInterval(checkWebAlarmsTick, 10000);
-    await Promise.all([fetchStatus(), fetchAllLines()]);
+    await Promise.all([fetchStatus(), fetchAllLines(), initCities()]);
+
+    // Carrega notícias oficiais em segundo plano para exibir alerta urgente no topo se houver
+    loadAndRenderNews(false).catch(() => null);
 
     // Atualização silenciosa em segundo plano (Android/Estático) sem travar a abertura do app
     if (state.staticMode && window.MEUBUSAO_LIVE_SYNC) {
