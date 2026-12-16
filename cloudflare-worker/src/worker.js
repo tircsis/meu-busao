@@ -318,9 +318,11 @@ async function handleGetOfficialNews(url) {
   }
 
   const sourceUrl = "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito";
+  const mirrorUrl = "https://tircsis.github.io/meu-busao/data/news_bh.json";
   try {
     const res = await fetch(sourceUrl, {
       headers: { "User-Agent": "MeuBusaoBH/2.0" },
+      signal: AbortSignal.timeout(4500),
       cf: { cacheTtl: 900, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -357,23 +359,40 @@ async function handleGetOfficialNews(url) {
       if (items.length >= 15) break;
     }
 
-    const ordered = [...items.filter((i) => i.urgent), ...items.filter((i) => !i.urgent)];
-    return jsonResp(
-      {
-        city_id: "bh",
-        source_name: "PBH / SUMOB / BHTrans",
-        source_url: sourceUrl,
-        live: true,
-        fetched_at: new Date().toISOString(),
-        urgent_count: ordered.filter((i) => i.urgent).length,
-        items: ordered,
-      },
-      200,
-      { "Cache-Control": "public, max-age=600" }
-    );
+    if (items.length > 0) {
+      const ordered = [...items.filter((i) => i.urgent), ...items.filter((i) => !i.urgent)];
+      return jsonResp(
+        {
+          city_id: "bh",
+          source_name: "PBH / SUMOB / BHTrans",
+          source_url: sourceUrl,
+          live: true,
+          fetched_at: new Date().toISOString(),
+          urgent_count: ordered.filter((i) => i.urgent).length,
+          items: ordered,
+        },
+        200,
+        { "Cache-Control": "public, max-age=600" }
+      );
+    }
   } catch {
-    return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
+    // Fallback rápido para espelho diário oficial publicado no GitHub Pages
   }
+
+  try {
+    const mirrorRes = await fetch(mirrorUrl, {
+      headers: { "User-Agent": "MeuBusaoBH/2.0" },
+      signal: AbortSignal.timeout(4000),
+      cf: { cacheTtl: 900, cacheEverything: true },
+    });
+    if (mirrorRes.ok) {
+      const data = await mirrorRes.json();
+      return jsonResp(data, 200, { "Cache-Control": "public, max-age=600" });
+    }
+  } catch {
+    // ignore
+  }
+  return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
 }
 
 export default {
