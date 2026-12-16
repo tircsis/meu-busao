@@ -7,3 +7,7 @@ compatibility_date = "2026-01-15"
 binding = "DB"
 database_name = "meubusao-v2"
 database_id = "ab4a34e8-4fd0-4037-ad7a-ee534bc62690"
+
+# Limpeza automática diária (04:00 UTC = 01:00 BRT) de votos/relatos > 30 dias e geocode > 90 dias
+[triggers]
+crons = ["0 4 * * *"]

@@ -1,12 +1,14 @@
 /**
- * Meu Busão v2.0 — API de Reportes em Tempo Real & Notícias Oficiais
- * Plataforma: Cloudflare Workers + Cloudflare D1 (SQLite na borda)
+ * Meu Busão v2.0 — API de Escala na Borda (Fase A)
+ * Plataforma: Cloudflare Workers + Cloudflare D1 + Cloudflare Edge Cache
  *
- * Regras de segurança:
+ * Otimizações de escala (100k → 1M+ req/dia):
  *  - BLOQUEIO TOTAL DE TEXTO LIVRE: apenas 25 tag_id pré-aprovados são aceitos.
- *  - TTL dinâmico por tipo de ocorrência (35–45m, 60–90m, 150–240m).
- *  - Renovação automática de TTL quando outro passageiro confirma ("Ainda está assim").
- *  - Histórico preservado para estatísticas agregadas da linha.
+ *  - Edge Cache (30s) em GET /v2/reports com invalidação imediata ao criar/confirmar/denunciar.
+ *  - Edge Cache (15 min) em GET /v2/news com timeout curto + fallback para CDN estático.
+ *  - Proxy cacheado (15s) em GET /v2/realtime para GPS PBH (máx. 4 req/min para a prefeitura).
+ *  - Proxy cacheado (D1 90 dias + Edge 24h) em GET /v2/geocode (protege contra limite do Nominatim).
+ *  - Cron Trigger diário (04:00 UTC) podando votos/relatos > 30 dias e geocode > 90 dias.
  */
 
 const TAG_CATALOG = {
@@ -51,6 +53,9 @@ const VALID_CITIES = new Set(["bh", "sp", "rj", "vix", "cwb", "poa", "bsb"]);
 const URGENT_RE =
   /greve|paralisa[cç][aã]o|interdi[cç][aã]o|interven[cç][oõ]es|desvio|bloqueio|esquema especial|altera[cç][aã]o|altera[cç][oõ]es|emerg[eê]ncia|interrup[cç][aã]o|suspens[aã]o/i;
 
+const PBH_CKAN_LINES_URL =
+  "https://dados.pbh.gov.br/api/3/action/datastore_search?resource_id=b89635c8-9a76-4847-b15e-81266149334d&limit=1000";
+
 function corsHeaders(extra = {}) {
   return {
     "Access-Control-Allow-Origin": "*",
@@ -89,10 +94,21 @@ function cleanHash(val, fallbackIp) {
   return raw || "anon";
 }
 
+function normalizeQueryKey(cityId, q) {
+  const clean = String(q || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s,.-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return `${cityId}:${clean}`;
+}
+
 function computeTtlMinutes(tagId, avgDurationMin) {
   const meta = TAG_CATALOG[tagId];
   if (!meta) return 45;
-  // Para status de viagem (pontualidade/motorista), respeita o tempo médio da linha entre 60 e 90 min
   if ((meta.category === "pontualidade" && meta.ttlMin >= 60) || meta.category === "motorista") {
     const dur = Number(avgDurationMin || 0);
     if (Number.isFinite(dur) && dur >= 35) {
@@ -102,11 +118,54 @@ function computeTtlMinutes(tagId, avgDurationMin) {
   return meta.ttlMin;
 }
 
-async function handleGetReports(env, url) {
+function makeEdgeCacheKey(origin, pathAndQuery) {
+  return new Request(`${origin}${pathAndQuery}`, { method: "GET" });
+}
+
+function reportsEdgeCacheKey(origin, cityId, lineCode) {
+  return makeEdgeCacheKey(
+    origin,
+    `/v2/reports?city=${encodeURIComponent(cityId)}&line=${encodeURIComponent(lineCode)}`
+  );
+}
+
+async function purgeReportsEdgeCache(origin, cityId, lineCode, ctx) {
+  try {
+    const cache = caches.default;
+    const key = reportsEdgeCacheKey(origin, cityId, lineCode);
+    const p = cache.delete(key);
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(p);
+    } else {
+      await p;
+    }
+  } catch {
+    // ignore cache errors
+  }
+}
+
+/* ============================================================================
+   1. REPORTES ESTRUTURADOS (Edge Cache 30s + Invalidação imediata)
+   ============================================================================ */
+
+async function handleGetReports(env, url, ctx) {
   const cityId = (url.searchParams.get("city") || "bh").toLowerCase();
   const lineCode = cleanCode(url.searchParams.get("line"));
   if (!VALID_CITIES.has(cityId) || !lineCode) {
     return jsonResp({ error: "Parâmetros city e line obrigatórios." }, 400);
+  }
+
+  const cache = caches.default;
+  const cacheKey = reportsEdgeCacheKey(url.origin, cityId, lineCode);
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch {
+    // prossegue sem cache
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -134,16 +193,32 @@ async function handleGetReports(env, url) {
     .bind(cityId, lineCode, sevenDaysAgo)
     .all();
 
-  return jsonResp({
-    city_id: cityId,
-    line_code: lineCode,
-    server_now: now,
-    active: activeRes.results || [],
-    stats_7d: statsRes.results || [],
-  });
+  const resp = jsonResp(
+    {
+      city_id: cityId,
+      line_code: lineCode,
+      server_now: now,
+      active: activeRes.results || [],
+      stats_7d: statsRes.results || [],
+    },
+    200,
+    {
+      "Cache-Control": "public, max-age=30, s-maxage=30",
+      "X-Edge-Cache": "MISS",
+    }
+  );
+
+  try {
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+    }
+  } catch {
+    // ignore
+  }
+  return resp;
 }
 
-async function handleCreateReport(env, request) {
+async function handleCreateReport(env, request, url, ctx) {
   let body;
   try {
     body = await request.json();
@@ -173,34 +248,34 @@ async function handleCreateReport(env, request) {
     }
     if (tags.length >= 4) break;
   }
-  if (!tags.length) {
+  if (tags.length === 0) {
     return jsonResp({ error: "Selecione pelo menos uma opção pré-preenchida válida." }, 400);
   }
 
   const now = Math.floor(Date.now() / 1000);
 
-  // Rate limit simples: máx. 12 envios por aparelho nos últimos 10 minutos
-  const rateRow = await env.DB.prepare(
+  // Rate limit leve: até 12 envios por dispositivo em 15 minutos
+  const rate = await env.DB.prepare(
     `SELECT COUNT(*) AS cnt FROM reports WHERE device_hash = ? AND created_at > ?`
   )
-    .bind(deviceHash, now - 600)
+    .bind(deviceHash, now - 900)
     .first();
-  if (rateRow && Number(rateRow.cnt) >= 12) {
+  if (rate && Number(rate.cnt) >= 12) {
     return jsonResp({ error: "Muitos envios seguidos. Aguarde alguns minutos." }, 429);
   }
 
   const processed = [];
-
   for (const tagId of tags) {
     const meta = TAG_CATALOG[tagId];
     const ttlMin = computeTtlMinutes(tagId, avgDurationMin);
     const expiresAt = now + ttlMin * 60;
 
-    // Se já existe o mesmo alerta ativo nesta linha/horário, renova e soma confirmação!
     const existing = await env.DB.prepare(
       `SELECT id, confirmations FROM reports
-       WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ? AND expires_at > ? AND flags_count < 5
-       ORDER BY updated_at DESC LIMIT 1`
+       WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ?
+         AND expires_at > ? AND flags_count < 5
+       ORDER BY updated_at DESC
+       LIMIT 1`
     )
       .bind(cityId, lineCode, tagId, slotTime, now)
       .first();
@@ -212,7 +287,6 @@ async function handleCreateReport(env, request) {
       )
         .bind(existing.id, deviceHash, now)
         .run();
-
       const inc = vote.meta && vote.meta.changes > 0 ? 1 : 0;
       await env.DB.prepare(
         `UPDATE reports
@@ -221,7 +295,6 @@ async function handleCreateReport(env, request) {
       )
         .bind(inc, now, expiresAt, existing.id)
         .run();
-
       processed.push({ id: existing.id, tag_id: tagId, action: "renewed" });
     } else {
       const ins = await env.DB.prepare(
@@ -258,10 +331,13 @@ async function handleCreateReport(env, request) {
     }
   }
 
+  // Invalida o Edge Cache desta linha para refletir o novo relato imediatamente
+  await purgeReportsEdgeCache(url.origin, cityId, lineCode, ctx);
+
   return jsonResp({ ok: true, server_now: now, processed }, 201);
 }
 
-async function handleVoteReport(env, request, reportId, voteType) {
+async function handleVoteReport(env, request, url, ctx, reportId, voteType) {
   let body = {};
   try {
     body = await request.json();
@@ -273,7 +349,8 @@ async function handleVoteReport(env, request, reportId, voteType) {
   const now = Math.floor(Date.now() / 1000);
 
   const row = await env.DB.prepare(
-    `SELECT id, ttl_min, confirmations, flags_count FROM reports WHERE id = ? AND expires_at > ?`
+    `SELECT id, city_id, line_code, ttl_min, confirmations, flags_count
+     FROM reports WHERE id = ? AND expires_at > ?`
   )
     .bind(reportId, now)
     .first();
@@ -297,6 +374,7 @@ async function handleVoteReport(env, request, reportId, voteType) {
     )
       .bind(changed ? 1 : 0, now, newExpires, reportId)
       .run();
+    await purgeReportsEdgeCache(url.origin, row.city_id, row.line_code, ctx);
     return jsonResp({
       ok: true,
       already_voted: !changed,
@@ -307,18 +385,38 @@ async function handleVoteReport(env, request, reportId, voteType) {
     await env.DB.prepare(`UPDATE reports SET flags_count = flags_count + ? WHERE id = ?`)
       .bind(changed ? 1 : 0, reportId)
       .run();
+    await purgeReportsEdgeCache(url.origin, row.city_id, row.line_code, ctx);
     return jsonResp({ ok: true, already_voted: !changed });
   }
 }
 
-async function handleGetOfficialNews(url) {
+/* ============================================================================
+   2. NOTÍCIAS OFICIAIS (Edge Cache 15 min + Fallback CDN estático)
+   ============================================================================ */
+
+async function handleGetOfficialNews(url, ctx) {
   const cityId = (url.searchParams.get("city") || "bh").toLowerCase();
   if (cityId !== "bh") {
     return jsonResp({ city_id: cityId, items: [], live: false });
   }
 
+  const cache = caches.default;
+  const cacheKey = makeEdgeCacheKey(url.origin, `/v2/news?city=${encodeURIComponent(cityId)}`);
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch {
+    // ignore
+  }
+
   const sourceUrl = "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito";
   const mirrorUrl = "https://tircsis.github.io/meu-busao/data/news_bh.json";
+  let payload = null;
+
   try {
     const res = await fetch(sourceUrl, {
       headers: { "User-Agent": "MeuBusaoBH/2.0" },
@@ -342,8 +440,8 @@ async function handleGetOfficialNews(url) {
       if (seen.has(fullUrl)) continue;
       seen.add(fullUrl);
 
-      const ctx = pageHtml.slice(Math.max(0, m.index - 300), Math.min(pageHtml.length, m.index + 500));
-      const dm = dateRe.exec(ctx.replace(/<[^>]+>/g, " "));
+      const ctxHtml = pageHtml.slice(Math.max(0, m.index - 300), Math.min(pageHtml.length, m.index + 500));
+      const dm = dateRe.exec(ctxHtml.replace(/<[^>]+>/g, " "));
       const pubLabel = dm ? `${dm[1]} • ${dm[2] || "08:00"}` : "Portal PBH";
 
       items.push({
@@ -361,42 +459,361 @@ async function handleGetOfficialNews(url) {
 
     if (items.length > 0) {
       const ordered = [...items.filter((i) => i.urgent), ...items.filter((i) => !i.urgent)];
-      return jsonResp(
-        {
-          city_id: "bh",
-          source_name: "PBH / SUMOB / BHTrans",
-          source_url: sourceUrl,
-          live: true,
-          fetched_at: new Date().toISOString(),
-          urgent_count: ordered.filter((i) => i.urgent).length,
-          items: ordered,
-        },
-        200,
-        { "Cache-Control": "public, max-age=600" }
-      );
+      payload = {
+        city_id: "bh",
+        source_name: "PBH / SUMOB / BHTrans",
+        source_url: sourceUrl,
+        live: true,
+        fetched_at: new Date().toISOString(),
+        urgent_count: ordered.filter((i) => i.urgent).length,
+        items: ordered,
+      };
     }
   } catch {
     // Fallback rápido para espelho diário oficial publicado no GitHub Pages
   }
 
+  if (!payload) {
+    try {
+      const mirrorRes = await fetch(mirrorUrl, {
+        headers: { "User-Agent": "MeuBusaoBH/2.0" },
+        signal: AbortSignal.timeout(4000),
+        cf: { cacheTtl: 900, cacheEverything: true },
+      });
+      if (mirrorRes.ok) {
+        payload = await mirrorRes.json();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!payload) {
+    return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
+  }
+
+  const resp = jsonResp(payload, 200, {
+    "Cache-Control": "public, max-age=600, s-maxage=900",
+    "X-Edge-Cache": "MISS",
+  });
   try {
-    const mirrorRes = await fetch(mirrorUrl, {
-      headers: { "User-Agent": "MeuBusaoBH/2.0" },
-      signal: AbortSignal.timeout(4000),
-      cf: { cacheTtl: 900, cacheEverything: true },
-    });
-    if (mirrorRes.ok) {
-      const data = await mirrorRes.json();
-      return jsonResp(data, 200, { "Cache-Control": "public, max-age=600" });
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(cache.put(cacheKey, resp.clone()));
     }
   } catch {
     // ignore
   }
-  return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
+  return resp;
+}
+
+/* ============================================================================
+   3. PROXY CACHEADO (15s) DE GPS TEMPO REAL PBH (protege temporeal.pbh.gov.br)
+   ============================================================================ */
+
+async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, timeoutMs, ctx) {
+  const cache = caches.default;
+  const key = makeEdgeCacheKey(origin, internalKey);
+  try {
+    const hit = await cache.match(key);
+    if (hit) return await hit.json();
+  } catch {
+    // ignore
+  }
+  const res = await fetch(upstreamUrl, {
+    headers: {
+      "User-Agent": "MeuBusaoBH/2.0 (CloudflareEdgeCache)",
+      Accept: "application/json, text/plain, */*",
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+    cf: { cacheTtl: ttlSeconds, cacheEverything: true },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  const parsed = JSON.parse(text);
+  try {
+    const toStore = new Response(text, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+      },
+    });
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(cache.put(key, toStore));
+    }
+  } catch {
+    // ignore
+  }
+  return parsed;
+}
+
+async function handlePbhRealtimeProxy(url, ctx) {
+  const shortName = cleanCode(url.searchParams.get("linha"), 16);
+  const isSup = url.searchParams.get("suplementar") === "1";
+  if (!shortName) {
+    return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
+  }
+
+  const cache = caches.default;
+  const lineCacheKey = makeEdgeCacheKey(
+    url.origin,
+    `/v2/realtime?linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
+  );
+  try {
+    const cached = await cache.match(lineCacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const normShort = shortName.replace(/[^0-9A-Z]/g, "");
+    const targetNls = new Set([shortName, normShort]);
+
+    try {
+      const ckan = await fetchCachedJson(
+        url.origin,
+        "/__internal/pbh_ckan_lines",
+        PBH_CKAN_LINES_URL,
+        86400,
+        5000,
+        ctx
+      );
+      const records = (ckan && ckan.result && ckan.result.records) || [];
+      for (const rec of records) {
+        const linha = String(rec.Linha || "").trim().toUpperCase();
+        const nl = String(rec.NumeroLinha || "").trim().toUpperCase();
+        if (linha && nl && linha.replace(/[^0-9A-Z]/g, "") === normShort) {
+          targetNls.add(nl);
+        }
+      }
+    } catch {
+      // prossegue com o código normalizado mesmo se CKAN oscilar
+    }
+
+    const feedUrl = isSup
+      ? "https://temporeal.pbh.gov.br/?param=SD"
+      : "https://temporeal.pbh.gov.br/?param=D";
+    const feed = await fetchCachedJson(
+      url.origin,
+      isSup ? "/__internal/pbh_feed_sd" : "/__internal/pbh_feed_d",
+      feedUrl,
+      15,
+      6000,
+      ctx
+    );
+
+    const vehicles = [];
+    if (Array.isArray(feed)) {
+      for (const item of feed) {
+        const nl = String(item.NL || "").trim().toUpperCase();
+        if (!targetNls.has(nl)) continue;
+        const lat = Number(item.LT);
+        const lon = Number(item.LG);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        vehicles.push({
+          id: String(item.NV || ""),
+          lat,
+          lon,
+          speed: Number(item.VL || 0),
+          direction: String(item.SV || ""),
+          hr: String(item.HR || ""),
+        });
+      }
+    }
+
+    const resp = jsonResp(
+      {
+        available: true,
+        source: "PBH / SUMOB Tempo Real (Cache Borda 15s)",
+        vehicles,
+      },
+      200,
+      {
+        "Cache-Control": "public, max-age=15, s-maxage=15",
+        "X-Edge-Cache": "MISS",
+      }
+    );
+    try {
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(cache.put(lineCacheKey, resp.clone()));
+      }
+    } catch {
+      // ignore
+    }
+    return resp;
+  } catch {
+    return jsonResp(
+      {
+        available: false,
+        source: "PBH / SUMOB Tempo Real",
+        vehicles: [],
+        reason: "Sinal GPS da PBH temporariamente indisponível na borda.",
+      },
+      200,
+      { "Cache-Control": "public, max-age=10, s-maxage=10" }
+    );
+  }
+}
+
+/* ============================================================================
+   4. GEOCODER CACHEADO (Edge 24h + D1 90 dias — protege limite Nominatim OSM)
+   ============================================================================ */
+
+async function ensureGeocodeTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS geocode_cache (
+      query_key TEXT PRIMARY KEY,
+      city_id TEXT NOT NULL DEFAULT 'bh',
+      results_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`
+  ).run();
+}
+
+async function handleGeocodeProxy(env, url, ctx) {
+  const cityId = (url.searchParams.get("city") || "bh").toLowerCase();
+  const rawQ = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+  if (!VALID_CITIES.has(cityId) || rawQ.length < 3) {
+    return jsonResp({ city_id: cityId, query: rawQ, items: [] }, 400);
+  }
+
+  const queryKey = normalizeQueryKey(cityId, rawQ);
+  const cache = caches.default;
+  const edgeKey = makeEdgeCacheKey(url.origin, `/v2/geocode?key=${encodeURIComponent(queryKey)}`);
+
+  try {
+    const cached = await cache.match(edgeKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch {
+    // ignore
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const ninetyDaysAgo = now - 90 * 86400;
+
+  try {
+    await ensureGeocodeTable(env);
+    const dbRow = await env.DB.prepare(
+      `SELECT results_json FROM geocode_cache WHERE query_key = ? AND updated_at >= ?`
+    )
+      .bind(queryKey, ninetyDaysAgo)
+      .first();
+
+    if (dbRow && dbRow.results_json) {
+      const items = JSON.parse(dbRow.results_json);
+      const resp = jsonResp(
+        { city_id: cityId, query: rawQ, cached: "d1", items },
+        200,
+        { "Cache-Control": "public, max-age=86400, s-maxage=86400", "X-Edge-Cache": "D1-HIT" }
+      );
+      try {
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(cache.put(edgeKey, resp.clone()));
+        }
+      } catch {
+        // ignore
+      }
+      return resp;
+    }
+  } catch {
+    // segue para Nominatim se D1 falhar
+  }
+
+  // Miss: consulta Nominatim uma única vez e armazena para todos os próximos usuários
+  let items = [];
+  try {
+    const nomUrl =
+      `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
+      `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(rawQ + ", Belo Horizonte, MG")}`;
+    const res = await fetch(nomUrl, {
+      headers: {
+        "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (res.ok) {
+      const arr = await res.json();
+      if (Array.isArray(arr)) {
+        items = arr
+          .map((item) => ({
+            label: String(item.display_name || "").split(",").slice(0, 3).join(", "),
+            sub: "Endereço em Belo Horizonte",
+            lat: parseFloat(item.lat),
+            lon: parseFloat(item.lon),
+            kind: "address",
+          }))
+          .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+      }
+    }
+  } catch {
+    items = [];
+  }
+
+  // Salva no D1 (inclusive resultados válidos) para proteger o Nominatim
+  if (items.length > 0) {
+    try {
+      const writePromise = env.DB.prepare(
+        `INSERT OR REPLACE INTO geocode_cache (query_key, city_id, results_json, updated_at)
+         VALUES (?, ?, ?, ?)`
+      )
+        .bind(queryKey, cityId, JSON.stringify(items), now)
+        .run();
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(writePromise);
+      } else {
+        await writePromise;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const ttl = items.length > 0 ? 86400 : 300;
+  const resp = jsonResp(
+    { city_id: cityId, query: rawQ, cached: "miss", items },
+    200,
+    { "Cache-Control": `public, max-age=${ttl}, s-maxage=${ttl}`, "X-Edge-Cache": "MISS" }
+  );
+  try {
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(cache.put(edgeKey, resp.clone()));
+    }
+  } catch {
+    // ignore
+  }
+  return resp;
+}
+
+/* ============================================================================
+   5. CRON DIÁRIO — LIMPEZA AUTOMÁTICA DO D1 (mantém consultas sub-15ms)
+   ============================================================================ */
+
+async function runDailyCleanup(env) {
+  const now = Math.floor(Date.now() / 1000);
+  const thirtyDaysAgo = now - 30 * 86400;
+  const ninetyDaysAgo = now - 90 * 86400;
+
+  await env.DB.prepare(`DELETE FROM report_votes WHERE created_at < ?`).bind(thirtyDaysAgo).run();
+  await env.DB.prepare(`DELETE FROM reports WHERE created_at < ?`).bind(thirtyDaysAgo).run();
+  try {
+    await env.DB.prepare(`DELETE FROM geocode_cache WHERE updated_at < ?`).bind(ninetyDaysAgo).run();
+  } catch {
+    // tabela pode não ter sido criada ainda
+  }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
@@ -405,31 +822,49 @@ export default {
     const path = url.pathname;
 
     if (path === "/v2/health" && request.method === "GET") {
-      return jsonResp({ ok: true, service: "meubusao-v2-api", version: "2.0.0" });
+      return jsonResp({
+        ok: true,
+        service: "meubusao-v2-api",
+        version: "2.0.0",
+        scale_phase: "A",
+        features: ["edge-cache-30s", "news-cache-15m", "realtime-proxy-15s", "geocode-d1-cache", "daily-cron-prune"],
+      });
     }
 
     if (path === "/v2/news" && request.method === "GET") {
-      return handleGetOfficialNews(url);
+      return handleGetOfficialNews(url, ctx);
+    }
+
+    if (path === "/v2/realtime" && request.method === "GET") {
+      return handlePbhRealtimeProxy(url, ctx);
+    }
+
+    if (path === "/v2/geocode" && request.method === "GET") {
+      return handleGeocodeProxy(env, url, ctx);
     }
 
     if (path === "/v2/reports" && request.method === "GET") {
-      return handleGetReports(env, url);
+      return handleGetReports(env, url, ctx);
     }
 
     if (path === "/v2/reports" && request.method === "POST") {
-      return handleCreateReport(env, request);
+      return handleCreateReport(env, request, url, ctx);
     }
 
     const confirmMatch = path.match(/^\/v2\/reports\/(\d+)\/confirm$/);
     if (confirmMatch && request.method === "POST") {
-      return handleVoteReport(env, request, Number(confirmMatch[1]), "confirm");
+      return handleVoteReport(env, request, url, ctx, Number(confirmMatch[1]), "confirm");
     }
 
     const flagMatch = path.match(/^\/v2\/reports\/(\d+)\/flag$/);
     if (flagMatch && request.method === "POST") {
-      return handleVoteReport(env, request, Number(flagMatch[1]), "flag");
+      return handleVoteReport(env, request, url, ctx, Number(flagMatch[1]), "flag");
     }
 
     return jsonResp({ error: "Endpoint não encontrado." }, 404);
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runDailyCleanup(env));
   },
 };

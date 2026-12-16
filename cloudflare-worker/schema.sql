@@ -35,3 +35,14 @@ CREATE TABLE IF NOT EXISTS report_votes (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (report_id, device_hash, vote_type)
 );
+
+-- Cache compartilhado de geocodificação (evita limite de 1 req/s do Nominatim OSM)
+CREATE TABLE IF NOT EXISTS geocode_cache (
+  query_key TEXT PRIMARY KEY,
+  city_id TEXT NOT NULL DEFAULT 'bh',
+  results_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_geocode_updated
+  ON geocode_cache (updated_at);

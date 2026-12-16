@@ -2218,11 +2218,40 @@
     el.liveBusStatus.textContent = `🛰️ Buscando posição GPS ao vivo da linha ${code} (Dados Abertos PBH)...`;
 
     try {
-      const res = await fetch(`./api/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`HTTP_${res.status}`);
-      const data = await res.json();
+      let data = null;
+      const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
+        .trim()
+        .replace(/\/+$/, "");
+
+      // 1. Tenta o proxy compartilhado de borda (cache 15s na Cloudflare — protege servidor da PBH sob pico)
+      if (cloudBase) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+          const edgeRes = await fetch(
+            `${cloudBase}/v2/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`,
+            { signal: ctrl ? ctrl.signal : undefined }
+          );
+          if (timer) clearTimeout(timer);
+          if (edgeRes.ok) {
+            const candidate = await edgeRes.json();
+            if (candidate && candidate.available) {
+              data = candidate;
+            }
+          }
+        } catch {
+          // fallback transparente para proxy nativo Android / servidor local
+        }
+      }
+
+      // 2. Fallback: proxy nativo Android WebView ou servidor local Python
+      if (!data) {
+        const res = await fetch(`./api/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`HTTP_${res.status}`);
+        data = await res.json();
+      }
 
       if (state.leafletLayers.liveBusGroup) {
         state.leafletLayers.liveBusGroup.clearLayers();
@@ -4081,7 +4110,7 @@
     }
     if (!state.newsData || forceRefresh) {
       const isStatic = await detectDataMode();
-      state.newsData = await v2.loadOfficialNews(state.cityId, isStatic, fetchStaticJSON);
+      state.newsData = await v2.loadOfficialNews(state.cityId, isStatic, fetchStaticJSON, forceRefresh);
     }
     renderUrgentNewsBanner();
 
@@ -4122,14 +4151,14 @@
 
   /* ---- Reportes em Tempo Real dos Passageiros (Zero Texto Livre + TTL Dinâmico) ---- */
 
-  async function refreshLineReports() {
+  async function refreshLineReports(forceRefresh = false) {
     const v2 = window.MEUBUSAO_V2;
     if (!v2 || !state.lineData || !el.liveReportsList) return;
     const lineCode = state.lineData.route.short_name;
     const isStatic = await detectDataMode();
 
     el.liveReportsList.innerHTML = `<div class="reports-empty-hint">Carregando relatos ativos da linha ${escapeHtml(lineCode)}...</div>`;
-    const data = await v2.fetchLineReports(state.cityId, lineCode, isStatic);
+    const data = await v2.fetchLineReports(state.cityId, lineCode, isStatic, forceRefresh);
     state.lineReports = data;
     renderLineReports();
   }
@@ -4304,7 +4333,7 @@
     }
 
     closeReportModal();
-    await refreshLineReports();
+    await refreshLineReports(true);
   }
 
   function bindV2Events() {
@@ -4362,7 +4391,7 @@
           confirmBtn.disabled = true;
           const isStatic = await detectDataMode();
           await window.MEUBUSAO_V2.voteReport(Number(confirmBtn.dataset.confirmReport), "confirm", isStatic);
-          await refreshLineReports();
+          await refreshLineReports(true);
           return;
         }
         const flagBtn = e.target.closest("[data-flag-report]");
@@ -4370,7 +4399,7 @@
           flagBtn.disabled = true;
           const isStatic = await detectDataMode();
           await window.MEUBUSAO_V2.voteReport(Number(flagBtn.dataset.flagReport), "flag", isStatic);
-          await refreshLineReports();
+          await refreshLineReports(true);
         }
       });
     }

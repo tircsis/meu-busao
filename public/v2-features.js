@@ -286,30 +286,60 @@
   }
 
   /* ------------------------------------------------------------------------
-     API Pública de Reportes (Cloudflare D1 / Servidor Local / Fallback Offline)
+     API Pública de Reportes (Cache Cliente 30s + Cloudflare D1 + Fallback)
      ------------------------------------------------------------------------ */
 
-  async function fetchLineReports(cityId, lineCode, isStaticMode) {
+  const REPORTS_CLIENT_TTL_MS = 30 * 1000;
+  const NEWS_CLIENT_TTL_MS = 15 * 60 * 1000;
+  const STATIC_CDN_DATA_BASE = "https://tircsis.github.io/meu-busao/data";
+  const _reportsMemCache = new Map();
+
+  function reportsCacheKey(cityId, lineCode) {
+    return `${String(cityId || "bh").toLowerCase()}|${String(lineCode || "").trim().toUpperCase()}`;
+  }
+
+  function invalidateReportsCache(cityId, lineCode) {
+    if (cityId && lineCode) {
+      _reportsMemCache.delete(reportsCacheKey(cityId, lineCode));
+    } else {
+      _reportsMemCache.clear();
+    }
+  }
+
+  async function fetchLineReports(cityId, lineCode, isStaticMode, forceRefresh = false) {
+    const key = reportsCacheKey(cityId, lineCode);
+    const nowMs = Date.now();
+    if (!forceRefresh) {
+      const cached = _reportsMemCache.get(key);
+      if (cached && nowMs - cached.ts < REPORTS_CLIENT_TTL_MS) {
+        return cached.data;
+      }
+    }
+
     const api = getApiBase(isStaticMode);
     if (api.base) {
       try {
         const res = await fetch(
           `${api.base}/reports?city=${encodeURIComponent(cityId)}&line=${encodeURIComponent(lineCode)}`,
-          { cache: "no-store" }
+          forceRefresh ? { cache: "no-store" } : undefined
         );
         if (res.ok) {
           const data = await res.json();
           data.source = api.mode;
+          _reportsMemCache.set(key, { ts: Date.now(), data });
           return data;
         }
       } catch {
         // fallback offline
       }
     }
-    return localGetReports(cityId, lineCode);
+    const localData = localGetReports(cityId, lineCode);
+    _reportsMemCache.set(key, { ts: Date.now(), data: localData });
+    return localData;
   }
 
   async function submitLineReports(payload, isStaticMode) {
+    invalidateReportsCache(payload && payload.city_id, payload && payload.line_code);
     const api = getApiBase(isStaticMode);
     const body = { ...payload, device_hash: getDeviceHash() };
     if (api.base) {
@@ -336,6 +366,7 @@
   }
 
   async function voteReport(reportId, voteType, isStaticMode) {
+    invalidateReportsCache();
     const api = getApiBase(isStaticMode);
     if (api.base) {
       try {
@@ -437,31 +468,105 @@
     return { version: "2.0.0", default_city: "bh", cities: [DEFAULT_BH_CITY] };
   }
 
-  async function loadOfficialNews(cityId, isStaticMode, fetchStaticJSON) {
+  function readCachedNews(cityId) {
+    try {
+      const raw = localStorage.getItem(`meubusao_v2_news_cache_v1_${cityId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        parsed.ts &&
+        Date.now() - parsed.ts < NEWS_CLIENT_TTL_MS &&
+        parsed.data &&
+        Array.isArray(parsed.data.items) &&
+        parsed.data.items.length > 0
+      ) {
+        return parsed.data;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function writeCachedNews(cityId, data) {
+    try {
+      if (data && Array.isArray(data.items) && data.items.length > 0) {
+        localStorage.setItem(`meubusao_v2_news_cache_v1_${cityId}`, JSON.stringify({ ts: Date.now(), data }));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadOfficialNews(cityId, isStaticMode, fetchStaticJSON, forceRefresh = false) {
+    // 1. Cache local de 15 min (evita chamadas repetidas ao abrir e fechar o app)
+    if (!forceRefresh) {
+      const cached = readCachedNews(cityId);
+      if (cached) return cached;
+    }
+
     const api = getApiBase(isStaticMode);
+
+    // 2. Em produção estática/APK, prioriza o espelho CDN gratuito (poupa ~30-40% das chamadas no Worker)
+    if (isStaticMode && !forceRefresh) {
+      if (navigator.onLine) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+          const cdnRes = await fetch(`${STATIC_CDN_DATA_BASE}/news_${encodeURIComponent(cityId)}.json`, {
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (timer) clearTimeout(timer);
+          if (cdnRes.ok) {
+            const cdnData = await cdnRes.json();
+            if (cdnData && Array.isArray(cdnData.items) && cdnData.items.length > 0) {
+              writeCachedNews(cityId, cdnData);
+              return cdnData;
+            }
+          }
+        } catch {
+          // fallback para Worker ou JSON embutido
+        }
+      }
+    }
+
+    // 3. Atualização manual (forceRefresh) ou servidor local ou fallback do CDN -> chama Worker / servidor
     if (api.base) {
       try {
-        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cityId)}`, { cache: "no-store" });
+        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cityId)}`, {
+          cache: forceRefresh ? "no-store" : "default",
+        });
         if (res.ok) {
           const data = await res.json();
-          if (data && Array.isArray(data.items) && data.items.length > 0) return data;
+          if (data && Array.isArray(data.items) && data.items.length > 0) {
+            writeCachedNews(cityId, data);
+            return data;
+          }
         }
       } catch {
         // fallback para JSON estático embutido / GitHub Pages
       }
     }
+
+    // 4. Fallback offline: arquivo embutido no APK/site
     try {
-      return await fetchStaticJSON(`news_${cityId}.json`);
+      const staticData = await fetchStaticJSON(`news_${cityId}.json`);
+      if (staticData && Array.isArray(staticData.items) && staticData.items.length > 0) {
+        return staticData;
+      }
     } catch {
-      return {
-        city_id: cityId,
-        source_name: "PBH / SUMOB / BHTrans",
-        source_url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
-        live: false,
-        urgent_count: 0,
-        items: [],
-      };
+      // ignore
     }
+
+    return {
+      city_id: cityId,
+      source_name: "PBH / SUMOB / BHTrans",
+      source_url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
+      live: false,
+      urgent_count: 0,
+      items: [],
+    };
   }
 
   window.MEUBUSAO_V2 = {
@@ -475,6 +580,7 @@
     fetchLineReports,
     submitLineReports,
     voteReport,
+    invalidateReportsCache,
     formatAgoAndFreshness,
     getSavedCityId,
     saveCityId,

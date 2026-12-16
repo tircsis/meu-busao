@@ -657,14 +657,83 @@
     return { direct, transfers, originRadius, destRadius };
   }
 
+  const GEO_CACHE_KEY = "meubusao_geo_cache_v1";
+  const GEO_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+  function readLocalGeoCache(normKey) {
+    try {
+      const store = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}") || {};
+      const entry = store[normKey];
+      if (entry && entry.ts && Date.now() - entry.ts < GEO_CACHE_TTL_MS && Array.isArray(entry.items)) {
+        return entry.items;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function writeLocalGeoCache(normKey, items) {
+    try {
+      if (!Array.isArray(items) || !items.length) return;
+      const store = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}") || {};
+      store[normKey] = { ts: Date.now(), items };
+      const keys = Object.keys(store);
+      if (keys.length > 80) {
+        keys
+          .sort((a, b) => (store[a].ts || 0) - (store[b].ts || 0))
+          .slice(0, keys.length - 80)
+          .forEach((k) => delete store[k]);
+      }
+      localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(store));
+    } catch {
+      // ignore
+    }
+  }
+
   /**
-   * Geocodificação opcional em Belo Horizonte via Nominatim OSM (usada quando o usuário
-   * digita um endereço específico que não está no catálogo local).
+   * Geocodificação em Belo Horizonte com 3 camadas de cache:
+   * 1. Cache local (14 dias) -> 0 ms
+   * 2. Proxy compartilhado Cloudflare Edge + D1 (evita limite de 1 req/s do Nominatim)
+   * 3. Fallback direto Nominatim OSM
    */
   async function geocodeAddressBH(query) {
-    if (!navigator.onLine) return [];
     const q = String(query || "").trim();
     if (q.length < 3) return [];
+    const normKey = q
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .slice(0, 80);
+
+    const localHit = readLocalGeoCache(normKey);
+    if (localHit) return localHit;
+    if (!navigator.onLine) return [];
+
+    // Camada 2: Proxy compartilhado Cloudflare Workers + D1
+    const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
+      .trim()
+      .replace(/\/+$/, "");
+    if (cloudBase) {
+      try {
+        const edgeRes = await fetchWithTimeout(
+          `${cloudBase}/v2/geocode?city=bh&q=${encodeURIComponent(q)}`,
+          4000
+        );
+        if (edgeRes.ok) {
+          const data = await edgeRes.json();
+          if (data && Array.isArray(data.items) && data.items.length > 0) {
+            writeLocalGeoCache(normKey, data.items);
+            return data.items;
+          }
+        }
+      } catch {
+        // segue para fallback direto Nominatim
+      }
+    }
+
+    // Camada 3: Fallback direto Nominatim OSM
     try {
       const url =
         `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
@@ -673,7 +742,7 @@
       if (!res.ok) return [];
       const arr = await res.json();
       if (!Array.isArray(arr)) return [];
-      return arr
+      const mapped = arr
         .map((item) => ({
           label: (item.display_name || "").split(",").slice(0, 3).join(", "),
           sub: "Endereço em Belo Horizonte",
@@ -682,6 +751,8 @@
           kind: "address",
         }))
         .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+      writeLocalGeoCache(normKey, mapped);
+      return mapped;
     } catch {
       return [];
     }
