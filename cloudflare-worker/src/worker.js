@@ -118,8 +118,39 @@ function computeTtlMinutes(tagId, avgDurationMin) {
   return meta.ttlMin;
 }
 
+/* Cache em memória por isolate (funciona imediatamente em *.workers.dev,
+   complementando caches.default quando houver domínio próprio) */
+const MEM_CACHE = new Map();
+const MEM_CACHE_MAX = 400;
+
+function memCacheGet(key) {
+  const entry = MEM_CACHE.get(key);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    MEM_CACHE.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function memCacheSet(key, value, ttlSec) {
+  if (MEM_CACHE.size >= MEM_CACHE_MAX) {
+    const firstKey = MEM_CACHE.keys().next().value;
+    if (firstKey !== undefined) MEM_CACHE.delete(firstKey);
+  }
+  MEM_CACHE.set(key, { value, expiresAt: Date.now() + ttlSec * 1000 });
+}
+
+function memCacheDelete(key) {
+  MEM_CACHE.delete(key);
+}
+
 function makeEdgeCacheKey(origin, pathAndQuery) {
   return new Request(`${origin}${pathAndQuery}`, { method: "GET" });
+}
+
+function reportsMemKey(cityId, lineCode) {
+  return `reports:${cityId}:${lineCode}`;
 }
 
 function reportsEdgeCacheKey(origin, cityId, lineCode) {
@@ -130,6 +161,7 @@ function reportsEdgeCacheKey(origin, cityId, lineCode) {
 }
 
 async function purgeReportsEdgeCache(origin, cityId, lineCode, ctx) {
+  memCacheDelete(reportsMemKey(cityId, lineCode));
   try {
     const cache = caches.default;
     const key = reportsEdgeCacheKey(origin, cityId, lineCode);
@@ -145,7 +177,7 @@ async function purgeReportsEdgeCache(origin, cityId, lineCode, ctx) {
 }
 
 /* ============================================================================
-   1. REPORTES ESTRUTURADOS (Edge Cache 30s + Invalidação imediata)
+   1. REPORTES ESTRUTURADOS (Cache 30s Isolate + Edge + Invalidação imediata)
    ============================================================================ */
 
 async function handleGetReports(env, url, ctx) {
@@ -153,6 +185,15 @@ async function handleGetReports(env, url, ctx) {
   const lineCode = cleanCode(url.searchParams.get("line"));
   if (!VALID_CITIES.has(cityId) || !lineCode) {
     return jsonResp({ error: "Parâmetros city e line obrigatórios." }, 400);
+  }
+
+  const mKey = reportsMemKey(cityId, lineCode);
+  const memHit = memCacheGet(mKey);
+  if (memHit) {
+    return jsonResp(memHit, 200, {
+      "Cache-Control": "public, max-age=30, s-maxage=30",
+      "X-Edge-Cache": "HIT",
+    });
   }
 
   const cache = caches.default;
@@ -193,20 +234,19 @@ async function handleGetReports(env, url, ctx) {
     .bind(cityId, lineCode, sevenDaysAgo)
     .all();
 
-  const resp = jsonResp(
-    {
-      city_id: cityId,
-      line_code: lineCode,
-      server_now: now,
-      active: activeRes.results || [],
-      stats_7d: statsRes.results || [],
-    },
-    200,
-    {
-      "Cache-Control": "public, max-age=30, s-maxage=30",
-      "X-Edge-Cache": "MISS",
-    }
-  );
+  const payload = {
+    city_id: cityId,
+    line_code: lineCode,
+    server_now: now,
+    active: activeRes.results || [],
+    stats_7d: statsRes.results || [],
+  };
+  memCacheSet(mKey, payload, 30);
+
+  const resp = jsonResp(payload, 200, {
+    "Cache-Control": "public, max-age=30, s-maxage=30",
+    "X-Edge-Cache": "MISS",
+  });
 
   try {
     if (ctx && typeof ctx.waitUntil === "function") {
@@ -400,6 +440,15 @@ async function handleGetOfficialNews(url, ctx) {
     return jsonResp({ city_id: cityId, items: [], live: false });
   }
 
+  const newsMemKey = `news:${cityId}`;
+  const memHit = memCacheGet(newsMemKey);
+  if (memHit) {
+    return jsonResp(memHit, 200, {
+      "Cache-Control": "public, max-age=600, s-maxage=900",
+      "X-Edge-Cache": "HIT",
+    });
+  }
+
   const cache = caches.default;
   const cacheKey = makeEdgeCacheKey(url.origin, `/v2/news?city=${encodeURIComponent(cityId)}`);
   try {
@@ -492,6 +541,7 @@ async function handleGetOfficialNews(url, ctx) {
     return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
   }
 
+  memCacheSet(newsMemKey, payload, 900);
   const resp = jsonResp(payload, 200, {
     "Cache-Control": "public, max-age=600, s-maxage=900",
     "X-Edge-Cache": "MISS",
@@ -511,11 +561,18 @@ async function handleGetOfficialNews(url, ctx) {
    ============================================================================ */
 
 async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, timeoutMs, ctx) {
+  const memHit = memCacheGet(internalKey);
+  if (memHit) return memHit;
+
   const cache = caches.default;
   const key = makeEdgeCacheKey(origin, internalKey);
   try {
     const hit = await cache.match(key);
-    if (hit) return await hit.json();
+    if (hit) {
+      const parsedHit = await hit.json();
+      memCacheSet(internalKey, parsedHit, ttlSeconds);
+      return parsedHit;
+    }
   } catch {
     // ignore
   }
@@ -530,6 +587,7 @@ async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, tim
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const text = await res.text();
   const parsed = JSON.parse(text);
+  memCacheSet(internalKey, parsed, ttlSeconds);
   try {
     const toStore = new Response(text, {
       status: 200,
@@ -552,6 +610,15 @@ async function handlePbhRealtimeProxy(url, ctx) {
   const isSup = url.searchParams.get("suplementar") === "1";
   if (!shortName) {
     return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
+  }
+
+  const rtMemKey = `rt:${shortName}:${isSup ? "1" : "0"}`;
+  const memHit = memCacheGet(rtMemKey);
+  if (memHit) {
+    return jsonResp(memHit, 200, {
+      "Cache-Control": "public, max-age=15, s-maxage=15",
+      "X-Edge-Cache": "HIT",
+    });
   }
 
   const cache = caches.default;
@@ -626,18 +693,17 @@ async function handlePbhRealtimeProxy(url, ctx) {
       }
     }
 
-    const resp = jsonResp(
-      {
-        available: true,
-        source: "PBH / SUMOB Tempo Real (Cache Borda 15s)",
-        vehicles,
-      },
-      200,
-      {
-        "Cache-Control": "public, max-age=15, s-maxage=15",
-        "X-Edge-Cache": "MISS",
-      }
-    );
+    const payload = {
+      available: true,
+      source: "PBH / SUMOB Tempo Real (Cache Borda 15s)",
+      vehicles,
+    };
+    memCacheSet(rtMemKey, payload, 15);
+
+    const resp = jsonResp(payload, 200, {
+      "Cache-Control": "public, max-age=15, s-maxage=15",
+      "X-Edge-Cache": "MISS",
+    });
     try {
       if (ctx && typeof ctx.waitUntil === "function") {
         ctx.waitUntil(cache.put(lineCacheKey, resp.clone()));
@@ -661,7 +727,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
 }
 
 /* ============================================================================
-   4. GEOCODER CACHEADO (Edge 24h + D1 90 dias — protege limite Nominatim OSM)
+   4. GEOCODER CACHEADO (Isolate + Edge 24h + D1 90 dias + Photon OSM)
    ============================================================================ */
 
 async function ensureGeocodeTable(env) {
@@ -675,6 +741,75 @@ async function ensureGeocodeTable(env) {
   ).run();
 }
 
+async function fetchGeocodeUpstreamBH(rawQ) {
+  // 1. Photon OSM (rápido, compatível com Cloudflare Edge, dados OpenStreetMap)
+  try {
+    const photonUrl =
+      `https://photon.komoot.io/api/?limit=5&lat=-19.9191&lon=-43.9386` +
+      `&bbox=-44.07,-20.06,-43.85,-19.77&q=${encodeURIComponent(rawQ + " Belo Horizonte")}`;
+    const res = await fetch(photonUrl, {
+      headers: { "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)", Accept: "application/json" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const features = Array.isArray(json && json.features) ? json.features : [];
+      const mapped = features
+        .map((f) => {
+          const coords = (f.geometry && f.geometry.coordinates) || [];
+          const p = f.properties || {};
+          const parts = [p.name, p.street, p.district || p.suburb, p.city].filter(Boolean);
+          const dedup = [];
+          for (const part of parts) {
+            if (!dedup.includes(part)) dedup.push(part);
+          }
+          return {
+            label: dedup.slice(0, 3).join(", ") || rawQ,
+            sub: p.district || p.suburb ? `${p.district || p.suburb} • Belo Horizonte` : "Endereço em Belo Horizonte",
+            lat: Number(coords[1]),
+            lon: Number(coords[0]),
+            kind: "address",
+          };
+        })
+        .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // tenta fallback Nominatim
+  }
+
+  // 2. Fallback Nominatim OSM
+  try {
+    const nomUrl =
+      `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
+      `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(rawQ + ", Belo Horizonte, MG")}`;
+    const res = await fetch(nomUrl, {
+      headers: {
+        "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (res.ok) {
+      const arr = await res.json();
+      if (Array.isArray(arr)) {
+        return arr
+          .map((item) => ({
+            label: String(item.display_name || "").split(",").slice(0, 3).join(", "),
+            sub: "Endereço em Belo Horizonte",
+            lat: parseFloat(item.lat),
+            lon: parseFloat(item.lon),
+            kind: "address",
+          }))
+          .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 async function handleGeocodeProxy(env, url, ctx) {
   const cityId = (url.searchParams.get("city") || "bh").toLowerCase();
   const rawQ = String(url.searchParams.get("q") || "").trim().slice(0, 80);
@@ -683,6 +818,15 @@ async function handleGeocodeProxy(env, url, ctx) {
   }
 
   const queryKey = normalizeQueryKey(cityId, rawQ);
+  const geoMemKey = `geo:${queryKey}`;
+  const memHit = memCacheGet(geoMemKey);
+  if (memHit) {
+    return jsonResp({ city_id: cityId, query: rawQ, cached: "edge", items: memHit }, 200, {
+      "Cache-Control": "public, max-age=86400, s-maxage=86400",
+      "X-Edge-Cache": "HIT",
+    });
+  }
+
   const cache = caches.default;
   const edgeKey = makeEdgeCacheKey(url.origin, `/v2/geocode?key=${encodeURIComponent(queryKey)}`);
 
@@ -710,6 +854,7 @@ async function handleGeocodeProxy(env, url, ctx) {
 
     if (dbRow && dbRow.results_json) {
       const items = JSON.parse(dbRow.results_json);
+      memCacheSet(geoMemKey, items, 86400);
       const resp = jsonResp(
         { city_id: cityId, query: rawQ, cached: "d1", items },
         200,
@@ -725,42 +870,14 @@ async function handleGeocodeProxy(env, url, ctx) {
       return resp;
     }
   } catch {
-    // segue para Nominatim se D1 falhar
+    // segue para upstream se D1 falhar
   }
 
-  // Miss: consulta Nominatim uma única vez e armazena para todos os próximos usuários
-  let items = [];
-  try {
-    const nomUrl =
-      `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
-      `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(rawQ + ", Belo Horizonte, MG")}`;
-    const res = await fetch(nomUrl, {
-      headers: {
-        "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (res.ok) {
-      const arr = await res.json();
-      if (Array.isArray(arr)) {
-        items = arr
-          .map((item) => ({
-            label: String(item.display_name || "").split(",").slice(0, 3).join(", "),
-            sub: "Endereço em Belo Horizonte",
-            lat: parseFloat(item.lat),
-            lon: parseFloat(item.lon),
-            kind: "address",
-          }))
-          .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
-      }
-    }
-  } catch {
-    items = [];
-  }
+  // Miss: consulta Photon/Nominatim uma única vez e armazena no D1 + Cache
+  const items = await fetchGeocodeUpstreamBH(rawQ);
 
-  // Salva no D1 (inclusive resultados válidos) para proteger o Nominatim
   if (items.length > 0) {
+    memCacheSet(geoMemKey, items, 86400);
     try {
       const writePromise = env.DB.prepare(
         `INSERT OR REPLACE INTO geocode_cache (query_key, city_id, results_json, updated_at)
