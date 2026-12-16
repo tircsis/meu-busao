@@ -586,7 +586,19 @@
     if (el.viewNews) el.viewNews.classList.add("hidden");
   }
 
+  function triggerNativeInterstitial(trigger) {
+    try {
+      if (state.adFree) return;
+      if (window.MeuBusaoAds && typeof window.MeuBusaoAds.maybeShowInterstitial === "function") {
+        window.MeuBusaoAds.maybeShowInterstitial(String(trigger || ""));
+      }
+    } catch {
+      // Ignora em navegadores web sem ponte Android nativa
+    }
+  }
+
   async function showAppMode(mode) {
+    const previousView = state.currentView;
     stopLiveBusPolling(false);
     el.searchDropdown.classList.add("hidden");
     hideAllViews();
@@ -620,6 +632,9 @@
       if (!state.exploreData && el.exploreList) {
         el.exploreList.innerHTML = `<div class="loading-box">Carregando pontos turísticos, bares e restaurantes de BH...</div>`;
       }
+      if (previousView !== "explore") {
+        triggerNativeInterstitial("explore");
+      }
       await loadExploreData().catch(() => null);
       renderExploreList();
       return;
@@ -630,6 +645,9 @@
       el.viewNews.classList.remove("hidden");
       updateAppModeNavUI("news");
       window.scrollTo({ top: 0, behavior: "instant" });
+      if (previousView !== "news") {
+        triggerNativeInterstitial("news");
+      }
       await loadAndRenderNews(false);
       return;
     }

@@ -3,6 +3,7 @@ package br.com.meubusao.bh;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.net.Uri;
@@ -28,10 +29,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.gms.ads.AdError;
 import com.google.android.gms.ads.AdRequest;
 import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
+import com.google.android.gms.ads.FullScreenContentCallback;
+import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
+import com.google.android.gms.ads.interstitial.InterstitialAd;
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -58,11 +64,17 @@ public class MainActivity extends AppCompatActivity {
     private static final String START_URL = "https://" + APP_HOST + "/index.html";
     private static final int REQ_POST_NOTIFICATIONS = 2026;
     private static final int REQ_LOCATION = 2027;
+    private static final String PREFS_ADS = "meubusao_ads_prefs";
+    private static final String KEY_LAST_INTERSTITIAL_MS = "last_interstitial_shown_ms";
+    private static final long INTERSTITIAL_COOLDOWN_MS = 15L * 60L * 1000L;
 
     private WebView webView;
     private View adDividerView;
     private FrameLayout adContainerView;
     private AdView adView;
+    private InterstitialAd interstitialAd = null;
+    private boolean interstitialLoading = false;
+    private boolean interstitialShownThisSession = false;
     private BillingManager billingManager;
     private boolean mobileAdsInitialized = false;
 
@@ -213,6 +225,8 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new BillingBridge(), "MeuBusaoBilling");
         // Ponte nativa para compartilhar horário com 1 toque (WhatsApp e demais apps)
         webView.addJavascriptInterface(new ShareBridge(), "MeuBusaoShare");
+        // Ponte nativa para intersticial discreto (1x por sessão + cooldown de 15 min)
+        webView.addJavascriptInterface(new AdsBridge(), "MeuBusaoAds");
 
         webView.setWebViewClient(new LocalAssetsWebViewClient(getAssets()));
         webView.setWebChromeClient(new WebChromeClient() {
@@ -397,6 +411,18 @@ public class MainActivity extends AppCompatActivity {
         webView.evaluateJavascript(js, null);
     }
 
+    private class AdsBridge {
+        @JavascriptInterface
+        public void maybeShowInterstitial(String trigger) {
+            final String safeTrigger = sanitizeText(trigger, 32);
+            // Somente transições naturais autorizadas (Explore / Notícias), nunca na abertura ou saída do app
+            if (!"explore".equals(safeTrigger) && !"news".equals(safeTrigger)) {
+                return;
+            }
+            runOnUiThread(MainActivity.this::showInterstitialIfEligible);
+        }
+    }
+
     private void initMobileAdsIfNeeded() {
         if (billingManager != null && billingManager.isAdFree()) {
             hideAndDestroyAds();
@@ -412,11 +438,15 @@ public class MainActivity extends AppCompatActivity {
             if (adView == null) {
                 loadAdaptiveFooterBanner();
             }
+            preloadInterstitialIfEligible();
             return;
         }
         mobileAdsInitialized = true;
         new Thread(() -> MobileAds.initialize(this, initializationStatus ->
-            runOnUiThread(this::loadAdaptiveFooterBanner)
+            runOnUiThread(() -> {
+                loadAdaptiveFooterBanner();
+                preloadInterstitialIfEligible();
+            })
         )).start();
     }
 
@@ -425,12 +455,100 @@ public class MainActivity extends AppCompatActivity {
             adView.destroy();
             adView = null;
         }
+        interstitialAd = null;
+        interstitialLoading = false;
         if (adContainerView != null) {
             adContainerView.removeAllViews();
             adContainerView.setVisibility(View.GONE);
         }
         if (adDividerView != null) {
             adDividerView.setVisibility(View.GONE);
+        }
+    }
+
+    private boolean isInInterstitialCooldown() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_ADS, MODE_PRIVATE);
+        long lastShown = prefs.getLong(KEY_LAST_INTERSTITIAL_MS, 0L);
+        if (lastShown <= 0L) return false;
+        long elapsed = System.currentTimeMillis() - lastShown;
+        return elapsed >= 0L && elapsed < INTERSTITIAL_COOLDOWN_MS;
+    }
+
+    private void markInterstitialShownNow() {
+        interstitialShownThisSession = true;
+        SharedPreferences prefs = getSharedPreferences(PREFS_ADS, MODE_PRIVATE);
+        prefs.edit().putLong(KEY_LAST_INTERSTITIAL_MS, System.currentTimeMillis()).apply();
+    }
+
+    private void preloadInterstitialIfEligible() {
+        if (isFinishing() || isDestroyed()) return;
+        if (billingManager != null && billingManager.isAdFree()) return;
+        if (interstitialShownThisSession || isInInterstitialCooldown()) return;
+        if (interstitialAd != null || interstitialLoading) return;
+
+        String adUnitId = BuildConfig.ADMOB_INTERSTITIAL_UNIT_ID;
+        if (adUnitId == null || adUnitId.trim().isEmpty()) return;
+
+        interstitialLoading = true;
+        AdRequest adRequest = new AdRequest.Builder().build();
+        InterstitialAd.load(this, adUnitId, adRequest, new InterstitialAdLoadCallback() {
+            @Override
+            public void onAdLoaded(@NonNull InterstitialAd ad) {
+                interstitialLoading = false;
+                if (isFinishing() || isDestroyed() || (billingManager != null && billingManager.isAdFree()) || interstitialShownThisSession) {
+                    interstitialAd = null;
+                    return;
+                }
+                interstitialAd = ad;
+            }
+
+            @Override
+            public void onAdFailedToLoad(@NonNull LoadAdError loadAdError) {
+                interstitialLoading = false;
+                interstitialAd = null;
+            }
+        });
+    }
+
+    private void showInterstitialIfEligible() {
+        if (isFinishing() || isDestroyed()) return;
+        if (billingManager != null && billingManager.isAdFree()) {
+            interstitialAd = null;
+            return;
+        }
+        if (interstitialShownThisSession || isInInterstitialCooldown()) {
+            return;
+        }
+        if (interstitialAd == null) {
+            // Não trava a navegação: apenas tenta pré-carregar silenciosamente para uma próxima transição
+            if (mobileAdsInitialized) {
+                preloadInterstitialIfEligible();
+            }
+            return;
+        }
+
+        final InterstitialAd adToShow = interstitialAd;
+        interstitialAd = null;
+        adToShow.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override
+            public void onAdShowedFullScreenContent() {
+                markInterstitialShownNow();
+            }
+
+            @Override
+            public void onAdDismissedFullScreenContent() {
+                interstitialAd = null;
+            }
+
+            @Override
+            public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
+                interstitialAd = null;
+            }
+        });
+        try {
+            adToShow.show(MainActivity.this);
+        } catch (Exception ignored) {
+            interstitialAd = null;
         }
     }
 
@@ -525,6 +643,8 @@ public class MainActivity extends AppCompatActivity {
             adView.destroy();
             adView = null;
         }
+        interstitialAd = null;
+        interstitialLoading = false;
         super.onDestroy();
     }
 

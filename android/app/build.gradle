@@ -9,6 +9,7 @@ if (adsPropsFile.exists()) {
 }
 def admobAppId = System.getenv("ADMOB_APP_ID") ?: adsProps.getProperty("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
 def admobBannerUnitId = System.getenv("ADMOB_BANNER_UNIT_ID") ?: adsProps.getProperty("ADMOB_BANNER_UNIT_ID", "ca-app-pub-3940256099942544/6300978111")
+def admobInterstitialUnitId = System.getenv("ADMOB_INTERSTITIAL_UNIT_ID") ?: adsProps.getProperty("ADMOB_INTERSTITIAL_UNIT_ID", "ca-app-pub-3940256099942544/1033173712")
 
 android {
     namespace 'br.com.meubusao.bh'
@@ -25,6 +26,7 @@ android {
             admobAppId: admobAppId
         ]
         buildConfigField "String", "ADMOB_BANNER_UNIT_ID", "\"${admobBannerUnitId}\""
+        buildConfigField "String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"${admobInterstitialUnitId}\""
     }
 
     buildFeatures {
