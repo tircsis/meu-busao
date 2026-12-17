@@ -6,5 +6,5 @@
    quando rodando no servidor Python ou modo local offline no navegador/APK.
    ========================================================================== */
 window.MEUBUSAO_V2_CONFIG = {
-  apiBaseUrl: "https://meubusao-v2-api.meubusao-bh.workers.dev",
+  apiBaseUrl: "https://api.meubusao.app",
 };

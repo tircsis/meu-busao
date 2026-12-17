@@ -52,9 +52,10 @@ O Meu Busão é um aplicativo independente e NÃO representa nem possui vínculo
 ```
 
 - **Categoria:** Mapas e navegação (ou *Transporte* / *Viagem e local*)
-- **E-mail de contato:** `routegenpro@gmail.com`
-- **Site do app:** `https://tircsis.github.io/meu-busao/`
-- **URL da Política de Privacidade:** `https://tircsis.github.io/meu-busao/privacidade.html`
+- **E-mail de contato:** `routegenpro@gmail.com` *(ou `contato@meubusao.app` se ativar Cloudflare Email Routing)*
+- **Site do app:** `https://meubusao.app` *(atualizar no Play Console após a aprovação da 1.5.0)*
+- **URL da Política de Privacidade:** `https://meubusao.app/privacidade.html`
+- **API Edge oficial (Cloudflare Workers + D1):** `https://api.meubusao.app`
 
 ---
 
