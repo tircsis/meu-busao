@@ -33,22 +33,27 @@ Novidades da v2.0.0:
 • Sentido/modalidade salvos automaticamente nas linhas favoritas.
 ```
 
-- **Descrição completa:**
+- **Descrição completa (máx. 4.000 caracteres):**
 ```text
-Consulte de forma rápida, leve e prática os quadros de horários, o próximo ônibus agora, como chegar a qualquer ponto de BH, ônibus ao vivo no mapa e os melhores pontos turísticos, bares e restaurantes de Belo Horizonte!
+Chega de perder o ônibus ou esperar no ponto sem saber quando ele vem! Com o Meu Busão, você consulta em segundos o próximo horário exato, acompanha ônibus ao vivo pelo GPS, descobre quais linhas pegar para qualquer destino e vê em tempo real como está o ônibus pelo relato de outros passageiros.
+
+Atualmente com cobertura completa de Belo Horizonte (todas as 326 linhas e 9.757 pontos oficiais) e arquitetura preparada para receber novas capitais brasileiras nas próximas atualizações!
 
 PRINCIPAIS RECURSOS:
-• Como Chegar de Ônibus (GPS → Destino): informe onde você está (ou toque em Meu GPS) e para onde vai para ver exatamente quais linhas pegar (ônibus diretos ou com 1 baldeação, com alcance automático de até 1 km), onde embarcar, tempo estimado e rota no Google Maps.
-• Explore BH de Ônibus: guia completo com 18 pontos turísticos e mais de 320 bares e restaurantes famosos de Belo Horizonte, mostrando as linhas que passam pertinho e como chegar da sua localização atual.
-• Linhas Perto de Mim (300 m a 1 km): descubra rapidamente quais pontos e ônibus passam a até 300 m, 500 m, 750 m ou 1 km de onde você está.
-• Ônibus ao vivo no mapa (GPS PBH): acompanhe a posição em tempo real dos veículos da linha diretamente sobre o trajeto oficial.
-• Busca inteligente e lista completa: todas as 326 linhas de Belo Horizonte (MOVE amarelo, Alimentadoras/Convencionais e Suplementares) com Direta, Semi-Expressa, Paradora e Madrugão explícitas, além de Ida e Retorno (Centro → Estação).
-• Destaque do horário exato + Feriados de BH automáticos: reconhece automaticamente Dia Útil, Sábado e Domingo/Feriado (incluindo feriados municipais de BH 15/08 e 08/12), com compartilhamento do próximo horário em 1 toque no WhatsApp.
-• Meu Ponto + Alarmes com notificação push + Tela Principal: marque seu ponto no itinerário, programe alertas antes de sair de casa e fixe suas linhas diárias na tela inicial.
-• Atualização silenciosa diária e funcionamento offline: horários sempre atualizados automaticamente com fallback offline completo.
+• GPS ao vivo direto no "Meu Ponto": marque o seu ponto de embarque no itinerário e veja em quantos minutos o próximo ônibus real chega pela posição GPS da frota (com estimativa oficial como plano B offline).
+• Relatos ao vivo dos passageiros (sem texto livre): saiba antes de embarcar se o ônibus está vazio, lotado, atrasado, com ar-condicionado ou com algum imprevisto. Colabore em 1 toque (inclusive informando o número do veículo) e ajude quem ainda está no ponto!
+• Como Ir de Ônibus (GPS → Destino): informe onde você está ou use seu GPS e digite para onde quer ir para descobrir exatamente quais linhas pegar — ônibus diretos ou com 1 baldeação — com busca automática em até 1 km, tempo estimado e rota no Google Maps.
+• Perto de Mim (300 m, 500 m, 750 m e 1 km): descubra na hora quais pontos e linhas passam perto da sua localização atual.
+• Explore BH de Ônibus (+320 bares, restaurantes e turismo): guia completo com 18 pontos turísticos e mais de 320 bares, botecos e restaurantes famosos de Belo Horizonte, mostrando as linhas que passam pertinho e como chegar de ônibus da sua localização.
+• Ônibus ao vivo no mapa: acompanhe a localização em tempo real dos veículos da linha diretamente sobre o trajeto oficial.
+• Notícias Oficiais do Transporte: fique por dentro de avisos urgentes, desvios, alterações de horários e comunicados oficiais de mobilidade em tempo real.
+• Reclamações e Sugestões Oficiais: atalho direto ao final do quadro de horários para registrar ocorrências no canal oficial de serviços e ouvidoria.
+• Busca inteligente e Favoritos com memória: todas as linhas (MOVE, Alimentadoras, Convencionais e Suplementares) com modalidades explícitas (Direta, Semi-Expressa, Paradora e Madrugão), salvando automaticamente seu sentido e modalidade preferidos nas linhas favoritas.
+• Feriados automáticos, Alarmes e WhatsApp: reconhece automaticamente Dia Útil, Sábado e Domingo/Feriado (inclusive feriados municipais), envia alertas antes do ônibus sair e permite compartilhar o próximo horário no WhatsApp em 1 toque.
+• Funciona offline com atualização diária automática: seus quadros de horários se atualizam sozinhos quando há internet e continuam disponíveis mesmo sem sinal no ponto.
 
 AVISO DE INDEPENDÊNCIA E FONTE DOS DADOS:
-O Meu Busão é um aplicativo independente e NÃO representa nem possui vínculo oficial com a Prefeitura de Belo Horizonte (PBH), SUMOB ou BHTrans. Os dados de horários, itinerários e GPS da frota são obtidos de fontes públicas abertas oficiais disponibilizadas pela Prefeitura de Belo Horizonte (https://portalsumob.pbh.gov.br/quadrodehorario e Portal de Dados Abertos PBH — licença CC-BY-4.0).
+O Meu Busão é um aplicativo independente e NÃO representa nem possui vínculo oficial com a Prefeitura de Belo Horizonte (PBH), SUMOB, BHTrans ou qualquer órgão governamental. Os dados de quadros de horários, itinerários, notícias e GPS da frota são obtidos de fontes públicas abertas oficiais disponibilizadas pela Prefeitura de Belo Horizonte (https://portalsumob.pbh.gov.br/quadrodehorario e Portal de Dados Abertos PBH — licença CC-BY-4.0).
 ```
 
 - **Categoria:** Mapas e navegação (ou *Transporte* / *Viagem e local*)
