@@ -3311,8 +3311,9 @@ body.has-web-ad .app-shell {
 
 .nearby-radius-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--text-secondary);
@@ -3322,9 +3323,9 @@ body.has-web-ad .app-shell {
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  padding: 5px 12px;
+  padding: 5px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
 }

@@ -386,12 +386,14 @@
 
     stopsOut.sort((a, b) => a.dist_m - b.dist_m);
     const linesOut = Array.from(linesMap.values()).sort((a, b) => a.dist_m - b.dist_m);
-    return { stops: stopsOut.slice(0, 12), lines: linesOut };
+    const maxStops = radiusM >= 750 ? 18 : 12;
+    return { stops: stopsOut.slice(0, maxStops), lines: linesOut };
   }
 
   /**
    * Planejador de Rotas de Ônibus em BH (Origem -> Destino):
-   * 1) Encontra TODAS as linhas diretas (1 ônibus) que passam perto da Origem e depois perto do Destino.
+   * 1) Tenta primeiro em raio curto (500 m) e expande automaticamente até 1 km (1000 m)
+   *    caso não encontre linhas diretas ou suficientes, garantindo rotas mesmo em bairros mais afastados.
    * 2) Se houver poucas opções diretas, calcula rotas com 1 baldeação (2 ônibus via paradas/estações compartilhadas).
    */
   function planBusRoutes(stopsIndex, origin, dest) {
@@ -433,228 +435,235 @@
       return best;
     }
 
-    let originRadius = 500;
-    let destRadius = 500;
-    let origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
-    if (origMap.size < 3) {
-      originRadius = 900;
-      origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
-    }
-    let destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
-    if (destMap.size < 3) {
-      destRadius = 900;
-      destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
-    }
+    function computeRoutesForMaps(origMap, destMap, maxTransferWalkM, topCap) {
+      // 1. ROTAS DIRETAS (1 ônibus)
+      const directByLine = new Map();
+      for (const [didx, ov] of origMap.entries()) {
+        const dv = destMap.get(didx);
+        if (!dv) continue;
+        if (dv.seq <= ov.seq) continue;
 
-    // 1. ROTAS DIRETAS (1 ônibus)
-    const directByLine = new Map();
-    for (const [didx, ov] of origMap.entries()) {
-      const dv = destMap.get(didx);
-      if (!dv) continue;
-      if (dv.seq <= ov.seq) continue;
+        const d = dirs[didx];
+        if (!d) continue;
+        const shortName = d[0];
+        const busMin = Math.max(2, dv.off - ov.off);
+        const walkOrigMin = walkMinutes(ov.dist);
+        const walkDestMin = walkMinutes(dv.dist);
+        const totalMin = walkOrigMin + busMin + walkDestMin;
+        const stopsBetween = dv.seq - ov.seq;
+        const score = totalMin + (ov.dist + dv.dist) / 140 - (d[9] === "BED000" ? 2 : 0);
 
-      const d = dirs[didx];
-      if (!d) continue;
-      const shortName = d[0];
-      const busMin = Math.max(2, dv.off - ov.off);
-      const walkOrigMin = walkMinutes(ov.dist);
-      const walkDestMin = walkMinutes(dv.dist);
-      const totalMin = walkOrigMin + busMin + walkDestMin;
-      const stopsBetween = dv.seq - ov.seq;
-      const score = totalMin + (ov.dist + dv.dist) / 140 - (d[9] === "BED000" ? 2 : 0);
+        const candidate = {
+          type: "direct",
+          short_name: shortName,
+          long_name: d[1],
+          direction_key: d[2],
+          direction_name: d[3],
+          mode_label: d[4],
+          service_mode: d[5],
+          color: d[9],
+          is_suplementar: d[10],
+          board_stop: ov.stopName,
+          board_dist_m: ov.dist,
+          board_walk_min: walkOrigMin,
+          board_seq: ov.seq,
+          alight_stop: dv.stopName,
+          alight_dist_m: dv.dist,
+          alight_walk_min: walkDestMin,
+          alight_seq: dv.seq,
+          bus_min: busMin,
+          total_min: totalMin,
+          stops_between: stopsBetween,
+          score,
+        };
 
-      const candidate = {
-        type: "direct",
-        short_name: shortName,
-        long_name: d[1],
-        direction_key: d[2],
-        direction_name: d[3],
-        mode_label: d[4],
-        service_mode: d[5],
-        color: d[9],
-        is_suplementar: d[10],
-        board_stop: ov.stopName,
-        board_dist_m: ov.dist,
-        board_walk_min: walkOrigMin,
-        board_seq: ov.seq,
-        alight_stop: dv.stopName,
-        alight_dist_m: dv.dist,
-        alight_walk_min: walkDestMin,
-        alight_seq: dv.seq,
-        bus_min: busMin,
-        total_min: totalMin,
-        stops_between: stopsBetween,
-        score,
-      };
-
-      const prev = directByLine.get(shortName);
-      if (!prev || candidate.score < prev.score) {
-        directByLine.set(shortName, candidate);
-      }
-    }
-
-    const direct = Array.from(directByLine.values())
-      .sort((a, b) => a.score - b.score)
-      .slice(0, 12);
-
-    // 2. ROTAS COM 1 BALDEAÇÃO (quando há menos de 3 diretas)
-    // Usa grade espacial (~220m) para suportar baldeações tanto na mesma parada/plataforma
-    // quanto entre plataformas vizinhas de estações MOVE ou quarteirões do Centro!
-    const transfers = [];
-    if (direct.length < 3 && origMap.size > 0 && destMap.size > 0) {
-      const topOrig = Array.from(origMap.entries())
-        .sort((a, b) => a[1].dist - b[1].dist)
-        .slice(0, 42);
-      const topDest = Array.from(destMap.entries())
-        .sort((a, b) => a[1].dist - b[1].dist)
-        .slice(0, 42);
-
-      const origSet = new Map(topOrig);
-      const destSet = new Map(topDest);
-
-      // Indexa paradas alcançáveis por topOrig em uma grade espacial (~220 m por célula)
-      const CELL_SIZE = 0.002;
-      const cellKey = (lat, lon) => `${Math.floor(lat / CELL_SIZE)},${Math.floor(lon / CELL_SIZE)}`;
-      const gridA = new Map(); // cellKey -> array of { stopIdx, lat, lon, stopName, legAOptions }
-      const stopsB = [];
-
-      for (let i = 0; i < stops.length; i++) {
-        const s = stops[i];
-        const visits = s[3];
-        if (!visits || visits.length === 0) continue;
-
-        let legAOptions = null;
-        let legBOptions = null;
-
-        for (let j = 0; j < visits.length; j++) {
-          const [didx, seq, off] = visits[j];
-          const ov = origSet.get(didx);
-          if (ov && seq > ov.seq) {
-            if (!legAOptions) legAOptions = [];
-            legAOptions.push({ didx, ov, seq, off });
-          }
-          const dv = destSet.get(didx);
-          if (dv && seq < dv.seq) {
-            if (!legBOptions) legBOptions = [];
-            legBOptions.push({ didx, dv, seq, off });
-          }
-        }
-
-        if (legAOptions) {
-          const ck = cellKey(s[0], s[1]);
-          let bucket = gridA.get(ck);
-          if (!bucket) {
-            bucket = [];
-            gridA.set(ck, bucket);
-          }
-          bucket.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legAOptions });
-        }
-        if (legBOptions) {
-          stopsB.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legBOptions });
+        const prev = directByLine.get(shortName);
+        if (!prev || candidate.score < prev.score) {
+          directByLine.set(shortName, candidate);
         }
       }
 
-      const transferCandidates = new Map(); // "codeA|codeB" -> best transfer
+      const direct = Array.from(directByLine.values())
+        .sort((a, b) => a.score - b.score)
+        .slice(0, 12);
 
-      for (let bi = 0; bi < stopsB.length; bi++) {
-        const sb = stopsB[bi];
-        const cx = Math.floor(sb.lat / CELL_SIZE);
-        const cy = Math.floor(sb.lon / CELL_SIZE);
+      // 2. ROTAS COM 1 BALDEAÇÃO (quando há menos de 3 diretas)
+      const transfers = [];
+      if (direct.length < 3 && origMap.size > 0 && destMap.size > 0) {
+        const topOrig = Array.from(origMap.entries())
+          .sort((a, b) => a[1].dist - b[1].dist)
+          .slice(0, topCap);
+        const topDest = Array.from(destMap.entries())
+          .sort((a, b) => a[1].dist - b[1].dist)
+          .slice(0, topCap);
 
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dy = -1; dy <= 1; dy++) {
-            const bucket = gridA.get(`${cx + dx},${cy + dy}`);
-            if (!bucket) continue;
+        const origSet = new Map(topOrig);
+        const destSet = new Map(topDest);
 
-            for (let ai = 0; ai < bucket.length; ai++) {
-              const sa = bucket[ai];
-              const xferDist =
-                sa.stopIdx === sb.stopIdx ? 0 : Math.round(haversineMeters(sa.lat, sa.lon, sb.lat, sb.lon));
-              if (xferDist > 220) continue;
+        const CELL_SIZE = 0.0025;
+        const cellKey = (lat, lon) => `${Math.floor(lat / CELL_SIZE)},${Math.floor(lon / CELL_SIZE)}`;
+        const gridA = new Map();
+        const stopsB = [];
 
-              const isStation = /esta[cç][aã]o|terminal|pra[cç]a sete|centro|afonso pena|amazonas/i.test(
-                `${sa.stopName} ${sb.stopName}`
-              );
-              const xferWalkMin = xferDist > 30 ? walkMinutes(xferDist) : 0;
+        for (let i = 0; i < stops.length; i++) {
+          const s = stops[i];
+          const visits = s[3];
+          if (!visits || visits.length === 0) continue;
 
-              for (let a = 0; a < sa.legAOptions.length; a++) {
-                const la = sa.legAOptions[a];
-                const dA = dirs[la.didx];
-                if (directByLine.has(dA[0])) continue;
+          let legAOptions = null;
+          let legBOptions = null;
 
-                for (let b = 0; b < sb.legBOptions.length; b++) {
-                  const lb = sb.legBOptions[b];
-                  const dB = dirs[lb.didx];
-                  if (dA[0] === dB[0] || directByLine.has(dB[0])) continue;
+          for (let j = 0; j < visits.length; j++) {
+            const [didx, seq, off] = visits[j];
+            const ov = origSet.get(didx);
+            if (ov && seq > ov.seq) {
+              if (!legAOptions) legAOptions = [];
+              legAOptions.push({ didx, ov, seq, off });
+            }
+            const dv = destSet.get(didx);
+            if (dv && seq < dv.seq) {
+              if (!legBOptions) legBOptions = [];
+              legBOptions.push({ didx, dv, seq, off });
+            }
+          }
 
-                  const bus1Min = Math.max(2, la.off - la.ov.off);
-                  const bus2Min = Math.max(2, lb.dv.off - lb.off);
-                  const walk1 = walkMinutes(la.ov.dist);
-                  const walk2 = walkMinutes(lb.dv.dist);
-                  const waitMin = isStation ? 6 : 9;
-                  const totalMin = walk1 + bus1Min + xferWalkMin + waitMin + bus2Min + walk2;
-                  const score =
-                    totalMin +
-                    (la.ov.dist + lb.dv.dist + xferDist * 2) / 140 -
-                    (isStation ? 5 : 0) -
-                    (xferDist === 0 ? 3 : 0);
+          if (legAOptions) {
+            const ck = cellKey(s[0], s[1]);
+            let bucket = gridA.get(ck);
+            if (!bucket) {
+              bucket = [];
+              gridA.set(ck, bucket);
+            }
+            bucket.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legAOptions });
+          }
+          if (legBOptions) {
+            stopsB.push({ stopIdx: i, lat: s[0], lon: s[1], stopName: s[2], legBOptions });
+          }
+        }
 
-                  const pairKey = `${dA[0]}|${dB[0]}`;
-                  const prev = transferCandidates.get(pairKey);
-                  if (!prev || score < prev.score) {
-                    const transferLabel =
-                      sa.stopIdx === sb.stopIdx || sa.stopName === sb.stopName
-                        ? sa.stopName
-                        : `${sa.stopName} → ${sb.stopName} (${xferDist} m a pé)`;
-                    transferCandidates.set(pairKey, {
-                      type: "transfer",
-                      total_min: totalMin,
-                      score,
-                      transfer_stop: transferLabel,
-                      is_station: isStation,
-                      leg1: {
-                        short_name: dA[0],
-                        long_name: dA[1],
-                        direction_key: dA[2],
-                        direction_name: dA[3],
-                        mode_label: dA[4],
-                        color: dA[9],
-                        is_suplementar: dA[10],
-                        board_stop: la.ov.stopName,
-                        board_dist_m: la.ov.dist,
-                        board_walk_min: walk1,
-                        bus_min: bus1Min,
-                      },
-                      leg2: {
-                        short_name: dB[0],
-                        long_name: dB[1],
-                        direction_key: dB[2],
-                        direction_name: dB[3],
-                        mode_label: dB[4],
-                        color: dB[9],
-                        is_suplementar: dB[10],
-                        alight_stop: lb.dv.stopName,
-                        alight_dist_m: lb.dv.dist,
-                        alight_walk_min: walk2,
-                        bus_min: bus2Min,
-                      },
-                    });
+        const transferCandidates = new Map();
+
+        for (let bi = 0; bi < stopsB.length; bi++) {
+          const sb = stopsB[bi];
+          const cx = Math.floor(sb.lat / CELL_SIZE);
+          const cy = Math.floor(sb.lon / CELL_SIZE);
+
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const bucket = gridA.get(`${cx + dx},${cy + dy}`);
+              if (!bucket) continue;
+
+              for (let ai = 0; ai < bucket.length; ai++) {
+                const sa = bucket[ai];
+                const xferDist =
+                  sa.stopIdx === sb.stopIdx ? 0 : Math.round(haversineMeters(sa.lat, sa.lon, sb.lat, sb.lon));
+                if (xferDist > maxTransferWalkM) continue;
+
+                const isStation = /esta[cç][aã]o|terminal|pra[cç]a sete|centro|afonso pena|amazonas/i.test(
+                  `${sa.stopName} ${sb.stopName}`
+                );
+                const xferWalkMin = xferDist > 30 ? walkMinutes(xferDist) : 0;
+
+                for (let a = 0; a < sa.legAOptions.length; a++) {
+                  const la = sa.legAOptions[a];
+                  const dA = dirs[la.didx];
+                  if (directByLine.has(dA[0])) continue;
+
+                  for (let b = 0; b < sb.legBOptions.length; b++) {
+                    const lb = sb.legBOptions[b];
+                    const dB = dirs[lb.didx];
+                    if (dA[0] === dB[0] || directByLine.has(dB[0])) continue;
+
+                    const bus1Min = Math.max(2, la.off - la.ov.off);
+                    const bus2Min = Math.max(2, lb.dv.off - lb.off);
+                    const walk1 = walkMinutes(la.ov.dist);
+                    const walk2 = walkMinutes(lb.dv.dist);
+                    const waitMin = isStation ? 6 : 9;
+                    const totalMin = walk1 + bus1Min + xferWalkMin + waitMin + bus2Min + walk2;
+                    const score =
+                      totalMin +
+                      (la.ov.dist + lb.dv.dist + xferDist * 2) / 140 -
+                      (isStation ? 5 : 0) -
+                      (xferDist === 0 ? 3 : 0);
+
+                    const pairKey = `${dA[0]}|${dB[0]}`;
+                    const prev = transferCandidates.get(pairKey);
+                    if (!prev || score < prev.score) {
+                      const transferLabel =
+                        sa.stopIdx === sb.stopIdx || sa.stopName === sb.stopName
+                          ? sa.stopName
+                          : `${sa.stopName} → ${sb.stopName} (${xferDist} m a pé)`;
+                      transferCandidates.set(pairKey, {
+                        type: "transfer",
+                        total_min: totalMin,
+                        score,
+                        transfer_stop: transferLabel,
+                        is_station: isStation,
+                        leg1: {
+                          short_name: dA[0],
+                          long_name: dA[1],
+                          direction_key: dA[2],
+                          direction_name: dA[3],
+                          mode_label: dA[4],
+                          color: dA[9],
+                          is_suplementar: dA[10],
+                          board_stop: la.ov.stopName,
+                          board_dist_m: la.ov.dist,
+                          board_walk_min: walk1,
+                          bus_min: bus1Min,
+                        },
+                        leg2: {
+                          short_name: dB[0],
+                          long_name: dB[1],
+                          direction_key: dB[2],
+                          direction_name: dB[3],
+                          mode_label: dB[4],
+                          color: dB[9],
+                          is_suplementar: dB[10],
+                          alight_stop: lb.dv.stopName,
+                          alight_dist_m: lb.dv.dist,
+                          alight_walk_min: walk2,
+                          bus_min: bus2Min,
+                        },
+                      });
+                    }
                   }
                 }
               }
             }
           }
         }
+
+        transfers.push(
+          ...Array.from(transferCandidates.values())
+            .sort((a, b) => a.score - b.score)
+            .slice(0, 6)
+        );
       }
 
-      transfers.push(
-        ...Array.from(transferCandidates.values())
-          .sort((a, b) => a.score - b.score)
-          .slice(0, 6)
-      );
+      return { direct, transfers };
     }
 
-    return { direct, transfers, originRadius, destRadius };
+    // Passo 1: tenta raio curto (500 m) para priorizar caminhadas curtas
+    let originRadius = 500;
+    let destRadius = 500;
+    let origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
+    let destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
+    let result = computeRoutesForMaps(origMap, destMap, 220, 42);
+
+    // Passo 2: se não encontrou nenhuma linha direta (ou poucas opções), expande automaticamente até 1 km (1000 m)
+    if (result.direct.length === 0 || (result.direct.length + result.transfers.length < 2)) {
+      originRadius = 1000;
+      destRadius = 1000;
+      origMap = collectNearbyDirVisits(origin.lat, origin.lon, originRadius);
+      destMap = collectNearbyDirVisits(dest.lat, dest.lon, destRadius);
+      const wide = computeRoutesForMaps(origMap, destMap, 300, 65);
+      if (wide.direct.length > result.direct.length || wide.transfers.length > result.transfers.length) {
+        result = wide;
+      }
+    }
+
+    return { direct: result.direct, transfers: result.transfers, originRadius, destRadius };
   }
 
   const GEO_CACHE_KEY = "meubusao_geo_cache_v1";

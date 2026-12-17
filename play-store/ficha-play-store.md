@@ -23,14 +23,14 @@
 - **Descrição curta (máx. 80 caracteres):**
   `Horários BH, GPS ao vivo no seu ponto, relatos dos passageiros e notícias PBH.`
 
-- **Notas da versão (O que há de novo na v2.0.0):**
+- **Notas da versão (O que há de novo na v2.0.0 — máx. 500 caracteres):**
 ```text
-Novidades da versão 2.0.0:
-• GPS ao vivo direto no "Meu Ponto": quando há ônibus da linha transmitindo GPS pela PBH a caminho do seu ponto, o app calcula a distância real e mostra em quantos minutos ele chega (mantendo a estimativa oficial como plano B offline).
-• Relatos ao vivo dos passageiros com nº do veículo: veja e reporte lotação, atraso, ar-condicionado, motorista e segurança em 1 toque (opções pré-definidas, sem texto livre, com opção de informar ou selecionar o nº do veículo — 5 dígitos Convencional/MOVE ou até 4 para Suplementar).
-• Aba Notícias Oficiais em Tempo Real: comunicados oficiais da PBH / SUMOB / BHTrans com destaque urgente no topo para paralisações, desvios e operações especiais.
-• Reclamações e Sugestões Oficiais: atalho direto ao final do quadro de horários para o Portal de Serviços PBH / SUMOB e Ouvidoria 156.
-• Arquitetura Multi-Cidades pronta: escolha sua cidade no primeiro acesso ou nas Configurações (Belo Horizonte ativa + próximas capitais em preparação).
+Novidades da v2.0.0:
+• GPS ao vivo no "Meu Ponto": distância real e tempo estimado até o ônibus chegar.
+• Relatos ao vivo (Top 5 mais sinalizados) com nº opcional do veículo.
+• Aba Notícias Oficiais PBH/SUMOB/BHTrans e atalho direto para Reclamações/Ouvidoria.
+• "Como Ir" agora busca até 1 km e "Perto" ganhou raios de 750 m e 1 km.
+• Sentido/modalidade salvos automaticamente nas linhas favoritas e base Multi-Cidades pronta.
 ```
 
 - **Descrição completa:**
@@ -38,9 +38,9 @@ Novidades da versão 2.0.0:
 Consulte de forma rápida, leve e prática os quadros de horários, o próximo ônibus agora, como chegar a qualquer ponto de BH, ônibus ao vivo no mapa e os melhores pontos turísticos, bares e restaurantes de Belo Horizonte!
 
 PRINCIPAIS RECURSOS:
-• Como Chegar de Ônibus (GPS → Destino): informe onde você está (ou toque em Meu GPS) e para onde vai para ver exatamente quais linhas pegar (ônibus diretos ou com 1 baldeação), onde embarcar, tempo estimado e rota no Google Maps.
+• Como Chegar de Ônibus (GPS → Destino): informe onde você está (ou toque em Meu GPS) e para onde vai para ver exatamente quais linhas pegar (ônibus diretos ou com 1 baldeação, com alcance automático de até 1 km), onde embarcar, tempo estimado e rota no Google Maps.
 • Explore BH de Ônibus: guia com 18 pontos turísticos e 50 bares e restaurantes famosos de Belo Horizonte, mostrando as linhas que passam pertinho e como chegar da sua localização atual.
-• Linhas Perto de Mim (300 m): descubra rapidamente quais pontos e ônibus passam a até 300 m ou 500 m de onde você está.
+• Linhas Perto de Mim (300 m a 1 km): descubra rapidamente quais pontos e ônibus passam a até 300 m, 500 m, 750 m ou 1 km de onde você está.
 • Ônibus ao vivo no mapa (GPS PBH): acompanhe a posição em tempo real dos veículos da linha diretamente sobre o trajeto oficial.
 • Busca inteligente e lista completa: todas as 326 linhas de Belo Horizonte (MOVE amarelo, Alimentadoras/Convencionais e Suplementares) com Direta, Semi-Expressa, Paradora e Madrugão explícitas, além de Ida e Retorno (Centro → Estação).
 • Destaque do horário exato + Feriados de BH automáticos: reconhece automaticamente Dia Útil, Sábado e Domingo/Feriado (incluindo feriados municipais de BH 15/08 e 08/12), com compartilhamento do próximo horário em 1 toque no WhatsApp.

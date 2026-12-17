@@ -3784,7 +3784,7 @@
       if (!plan.direct.length && !plan.transfers.length) {
         el.routeResults.innerHTML = `
           <div class="empty-state">
-            Não encontramos rota direta ou com 1 baldeação a pé (até ${plan.originRadius} m) entre <strong>${escapeHtml(origin.label)}</strong> e <strong>${escapeHtml(dest.label)}</strong>.
+            Não encontramos rota direta ou com 1 baldeação a pé (até ${formatRadiusLabel(plan.originRadius)}) entre <strong>${escapeHtml(origin.label)}</strong> e <strong>${escapeHtml(dest.label)}</strong>.
             <div style="margin-top:10px;">
               <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">🗺️ Ver rotas alternativas no Google Maps ↗</a>
             </div>
@@ -3891,11 +3891,17 @@
     }
   }
 
-  /* ---- Perto de Mim (GPS 300 m / 500 m) ---- */
+  /* ---- Perto de Mim (GPS 300 m / 500 m / 750 m / 1 km) ---- */
+
+  function formatRadiusLabel(radiusMeters) {
+    const r = Number(radiusMeters || 300);
+    return r >= 1000 ? `${(r / 1000).toFixed(r % 1000 === 0 ? 0 : 1).replace(".", ",")} km` : `${r} m`;
+  }
 
   async function renderNearbyResults(lat, lon, locationLabel) {
     if (!el.nearbyResults || !window.MEUBUSAO_GEO) return;
-    el.nearbyResults.innerHTML = `<div class="loading-box">Procurando pontos e linhas a até ${state.nearbyRadius} m...</div>`;
+    const radiusTxt = formatRadiusLabel(state.nearbyRadius);
+    el.nearbyResults.innerHTML = `<div class="loading-box">Procurando pontos e linhas a até ${radiusTxt}...</div>`;
     try {
       await loadStopsIndex();
       state.nearbyCoords = { lat, lon, label: locationLabel };
@@ -3909,8 +3915,8 @@
       if (!stops.length) {
         el.nearbyResults.innerHTML = `
           <div class="empty-state">
-            Nenhum ponto de ônibus da SUMOB/BHTrans encontrado em um raio de <strong>${state.nearbyRadius} m</strong> de <strong>${escapeHtml(locationLabel)}</strong>.<br/>
-            <small>Experimente aumentar o raio para <strong>500 m</strong> acima ou testar um ponto em Belo Horizonte.</small>
+            Nenhum ponto de ônibus da SUMOB/BHTrans encontrado em um raio de <strong>${radiusTxt}</strong> de <strong>${escapeHtml(locationLabel)}</strong>.<br/>
+            <small>Experimente aumentar o raio (até <strong>1 km</strong>) acima ou testar um ponto em Belo Horizonte.</small>
           </div>
         `;
         return;
@@ -4153,7 +4159,7 @@
       });
     }
 
-    // Perto de Mim — GPS, raio 300m/500m, presets de BH e clique nas linhas
+    // Perto de Mim — GPS, raio 300m/500m/750m/1km, presets de BH e clique nas linhas
     if (el.btnNearbyLocate) {
       el.btnNearbyLocate.addEventListener("click", async () => {
         if (!window.MEUBUSAO_GEO) return;
@@ -4168,7 +4174,7 @@
           }
         } finally {
           el.btnNearbyLocate.disabled = false;
-          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${state.nearbyRadius} m)`;
+          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${formatRadiusLabel(state.nearbyRadius)})`;
         }
       });
     }
@@ -4178,7 +4184,7 @@
         state.nearbyRadius = Number(btn.dataset.radius || 300);
         document.querySelectorAll("[data-radius]").forEach((b) => b.classList.toggle("active", b === btn));
         if (el.btnNearbyLocate) {
-          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${state.nearbyRadius} m)`;
+          el.btnNearbyLocate.textContent = `📍 Usar meu GPS agora (${formatRadiusLabel(state.nearbyRadius)})`;
         }
         if (state.nearbyCoords) {
           renderNearbyResults(state.nearbyCoords.lat, state.nearbyCoords.lon, state.nearbyCoords.label);
@@ -4440,42 +4446,57 @@
       }
     }
 
-    if (!active.length) {
+    const sortedActive = active
+      .filter((r) => Boolean(v2.TAG_BY_ID[r.tag_id]))
+      .slice()
+      .sort((a, b) => {
+        const confDiff = Number(b.confirmations || 1) - Number(a.confirmations || 1);
+        if (confDiff !== 0) return confDiff;
+        return Number(b.updated_at || b.created_at || 0) - Number(a.updated_at || a.created_at || 0);
+      });
+
+    if (!sortedActive.length) {
       el.liveReportsList.innerHTML = `
         <div class="reports-empty-hint">
           Nenhum relato ativo na linha <strong>${escapeHtml(lineCode)}</strong> agora. Está no ônibus ou no ponto? Toque em <strong>📣 Reportar</strong> para avisar outros passageiros!
         </div>
       `;
     } else {
-      el.liveReportsList.innerHTML = active
-        .map((r) => {
-          const tag = v2.TAG_BY_ID[r.tag_id];
-          if (!tag) return "";
-          const fresh = v2.formatAgoAndFreshness(r, server_now);
-          const slotPart = r.slot_time ? ` • Ônibus das ${escapeHtml(r.slot_time)}` : "";
-          const vehDigits = String(r.vehicle_number || "").replace(/\D/g, "");
-          const vehBadge = vehDigits
-            ? `<span class="report-veh-badge">🚌 Veículo ${escapeHtml(vehDigits)}</span>`
-            : "";
-          const conf = Number(r.confirmations || 1);
-          const confLabel = conf === 1 ? "1 relato" : `${conf} confirmações`;
-          const alreadyConfirmed = v2.hasVotedLocal(r.id, "confirm");
-          return `
-            <div class="report-item tone-${escapeHtml(tag.tone)} ${fresh.freshnessClass}">
-              <div class="report-item-main">
-                <div class="report-item-label">${tag.icon} ${escapeHtml(tag.label)} ${vehBadge}</div>
-                <div class="report-item-meta">${escapeHtml(fresh.agoLabel)} • ${confLabel}${slotPart} • expira em ~${fresh.remainingMin} min</div>
+      const topActive = sortedActive.slice(0, 5);
+      const moreHint =
+        sortedActive.length > 5
+          ? `<div class="reports-empty-hint" style="margin-top:6px;">Exibindo os 5 relatos mais sinalizados (de ${sortedActive.length} ativos).</div>`
+          : "";
+      el.liveReportsList.innerHTML =
+        topActive
+          .map((r) => {
+            const tag = v2.TAG_BY_ID[r.tag_id];
+            if (!tag) return "";
+            const fresh = v2.formatAgoAndFreshness(r, server_now);
+            const slotPart = r.slot_time ? ` • Ônibus das ${escapeHtml(r.slot_time)}` : "";
+            const vehDigits = String(r.vehicle_number || "").replace(/\D/g, "");
+            const vehBadge = vehDigits
+              ? `<span class="report-veh-badge">🚌 Veículo ${escapeHtml(vehDigits)}</span>`
+              : "";
+            const conf = Number(r.confirmations || 1);
+            const confLabel = conf === 1 ? "1 relato" : `${conf} confirmações`;
+            const alreadyConfirmed = v2.hasVotedLocal(r.id, "confirm");
+            return `
+              <div class="report-item tone-${escapeHtml(tag.tone)} ${fresh.freshnessClass}">
+                <div class="report-item-main">
+                  <div class="report-item-label">${tag.icon} ${escapeHtml(tag.label)} ${vehBadge}</div>
+                  <div class="report-item-meta">${escapeHtml(fresh.agoLabel)} • ${confLabel}${slotPart} • expira em ~${fresh.remainingMin} min</div>
+                </div>
+                <div class="report-item-actions">
+                  <button class="btn-confirm-report ${alreadyConfirmed ? "is-voted" : ""}" type="button" data-confirm-report="${r.id}" title="Confirmar que ainda está assim (renova o tempo)">
+                    ✓ Ainda está (${conf})
+                  </button>
+                  <button class="btn-flag-report" type="button" data-flag-report="${r.id}" title="Sinalizar alerta incorreto" aria-label="Sinalizar alerta incorreto">⚑</button>
+                </div>
               </div>
-              <div class="report-item-actions">
-                <button class="btn-confirm-report ${alreadyConfirmed ? "is-voted" : ""}" type="button" data-confirm-report="${r.id}" title="Confirmar que ainda está assim (renova o tempo)">
-                  ✓ Ainda está (${conf})
-                </button>
-                <button class="btn-flag-report" type="button" data-flag-report="${r.id}" title="Sinalizar alerta incorreto" aria-label="Sinalizar alerta incorreto">⚑</button>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
+            `;
+          })
+          .join("") + moreHint;
     }
 
     if (el.liveReportsStats) {
