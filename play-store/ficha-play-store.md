@@ -26,11 +26,11 @@
 - **Notas da versão (O que há de novo na v2.0.0 — máx. 500 caracteres):**
 ```text
 Novidades da v2.0.0:
-• GPS ao vivo no "Meu Ponto": distância real e tempo estimado até o ônibus chegar.
+• GPS ao vivo no "Meu Ponto": distância real e tempo até o ônibus chegar.
 • Relatos ao vivo (Top 5 mais sinalizados) com nº opcional do veículo.
-• Aba Notícias Oficiais PBH/SUMOB/BHTrans e atalho direto para Reclamações/Ouvidoria.
-• "Como Ir" agora busca até 1 km e "Perto" ganhou raios de 750 m e 1 km.
-• Sentido/modalidade salvos automaticamente nas linhas favoritas e base Multi-Cidades pronta.
+• Explore BH ampliado: agora com mais de 320 bares e restaurantes + 18 pontos turísticos!
+• "Como Ir" busca até 1 km, "Perto" com raios de 750 m e 1 km, Notícias PBH e atalho à Ouvidoria.
+• Sentido/modalidade salvos automaticamente nas linhas favoritas.
 ```
 
 - **Descrição completa:**
@@ -39,7 +39,7 @@ Consulte de forma rápida, leve e prática os quadros de horários, o próximo �
 
 PRINCIPAIS RECURSOS:
 • Como Chegar de Ônibus (GPS → Destino): informe onde você está (ou toque em Meu GPS) e para onde vai para ver exatamente quais linhas pegar (ônibus diretos ou com 1 baldeação, com alcance automático de até 1 km), onde embarcar, tempo estimado e rota no Google Maps.
-• Explore BH de Ônibus: guia com 18 pontos turísticos e 50 bares e restaurantes famosos de Belo Horizonte, mostrando as linhas que passam pertinho e como chegar da sua localização atual.
+• Explore BH de Ônibus: guia completo com 18 pontos turísticos e mais de 320 bares e restaurantes famosos de Belo Horizonte, mostrando as linhas que passam pertinho e como chegar da sua localização atual.
 • Linhas Perto de Mim (300 m a 1 km): descubra rapidamente quais pontos e ônibus passam a até 300 m, 500 m, 750 m ou 1 km de onde você está.
 • Ônibus ao vivo no mapa (GPS PBH): acompanhe a posição em tempo real dos veículos da linha diretamente sobre o trajeto oficial.
 • Busca inteligente e lista completa: todas as 326 linhas de Belo Horizonte (MOVE amarelo, Alimentadoras/Convencionais e Suplementares) com Direta, Semi-Expressa, Paradora e Madrugão explícitas, além de Ida e Retorno (Centro → Estação).

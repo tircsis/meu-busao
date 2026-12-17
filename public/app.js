@@ -227,6 +227,8 @@
     exploreSearchInput: $("explore-search-input"),
     exploreCountAll: $("explore-count-all"),
     exploreCountTurismo: $("explore-count-turismo"),
+    exploreCountBars: $("explore-count-bars"),
+    exploreCountRestaurants: $("explore-count-restaurants"),
     exploreRegionSelect: $("explore-region-select"),
     exploreList: $("explore-list"),
 
@@ -537,6 +539,14 @@
     }
     if (el.exploreCountTurismo && data && data.tourism_count) {
       el.exploreCountTurismo.textContent = String(data.tourism_count);
+    }
+    if (el.exploreCountBars && data) {
+      const barsN = data.bars_count || (data.places || []).filter((p) => p.type === "bar").length;
+      el.exploreCountBars.textContent = String(barsN);
+    }
+    if (el.exploreCountRestaurants && data) {
+      const restN = data.restaurants_count || (data.places || []).filter((p) => p.type === "restaurante").length;
+      el.exploreCountRestaurants.textContent = String(restN);
     }
     return data;
   }
@@ -3969,7 +3979,9 @@
     }
   }
 
-  /* ---- Explore BH de Ônibus (18 pontos turísticos + 50 bares/restaurantes) ---- */
+  /* ---- Explore BH de Ônibus (18 pontos turísticos + 320+ bares e restaurantes) ---- */
+
+  const EXPLORE_PAGE_SIZE = 30;
 
   function renderExploreList() {
     if (!el.exploreList || !state.exploreData) return;
@@ -3977,6 +3989,7 @@
     const q = normalizeText(state.exploreFilter.query);
     const typeF = state.exploreFilter.type;
     const regionF = state.exploreFilter.region;
+    const limit = state.exploreFilter.limit || EXPLORE_PAGE_SIZE;
 
     const filtered = places.filter((p) => {
       if (typeF !== "all" && p.type !== typeF) return false;
@@ -4001,7 +4014,11 @@
       restaurante: "🍽️ Restaurante",
     };
 
-    el.exploreList.innerHTML = filtered
+    const visible = filtered.slice(0, limit);
+    const remaining = filtered.length - visible.length;
+    const summaryBar = `<div class="route-section-title" style="margin-top:0;">Mostrando ${visible.length} de ${filtered.length} ${filtered.length === 1 ? "local" : "locais"}</div>`;
+
+    const cardsHtml = visible
       .map((p) => {
         const linesHtml = (p.nearby_lines || [])
           .slice(0, 8)
@@ -4035,6 +4052,13 @@
         `;
       })
       .join("");
+
+    const loadMoreHtml =
+      remaining > 0
+        ? `<button class="btn-primary-action" type="button" data-explore-more="1" style="margin-top:4px;">➕ Mostrar mais locais (+${Math.min(EXPLORE_PAGE_SIZE, remaining)} de ${remaining} restantes)</button>`
+        : "";
+
+    el.exploreList.innerHTML = summaryBar + cardsHtml + loadMoreHtml;
   }
 
   async function openRouteToExplorePlace(placeId) {
@@ -4211,16 +4235,18 @@
       });
     }
 
-    // Explore BH — busca, tipo, região, clique nas linhas e botão "Como chegar"
+    // Explore BH — busca, tipo, região, paginação, clique nas linhas e botão "Como chegar"
     if (el.exploreSearchInput) {
       el.exploreSearchInput.addEventListener("input", (e) => {
         state.exploreFilter.query = e.target.value;
+        state.exploreFilter.limit = EXPLORE_PAGE_SIZE;
         renderExploreList();
       });
     }
     document.querySelectorAll("[data-explore-type]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.exploreFilter.type = btn.dataset.exploreType || "all";
+        state.exploreFilter.limit = EXPLORE_PAGE_SIZE;
         document.querySelectorAll("[data-explore-type]").forEach((b) => b.classList.toggle("active", b === btn));
         renderExploreList();
       });
@@ -4228,11 +4254,18 @@
     if (el.exploreRegionSelect) {
       el.exploreRegionSelect.addEventListener("change", (e) => {
         state.exploreFilter.region = e.target.value || "all";
+        state.exploreFilter.limit = EXPLORE_PAGE_SIZE;
         renderExploreList();
       });
     }
     if (el.exploreList) {
       el.exploreList.addEventListener("click", (e) => {
+        const moreBtn = e.target.closest("[data-explore-more]");
+        if (moreBtn) {
+          state.exploreFilter.limit = (state.exploreFilter.limit || EXPLORE_PAGE_SIZE) + EXPLORE_PAGE_SIZE;
+          renderExploreList();
+          return;
+        }
         const goBtn = e.target.closest("[data-explore-go]");
         if (goBtn) {
           openRouteToExplorePlace(goBtn.dataset.exploreGo);

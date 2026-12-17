@@ -237,6 +237,8 @@ def export_static():
     explore_payload = {
         "count": len(explore_places),
         "tourism_count": sum(1 for p in explore_places if p["type"] == "turismo"),
+        "bars_count": sum(1 for p in explore_places if p["type"] == "bar"),
+        "restaurants_count": sum(1 for p in explore_places if p["type"] == "restaurante"),
         "food_count": sum(1 for p in explore_places if p["type"] in ("bar", "restaurante")),
         "places": explore_places,
     }

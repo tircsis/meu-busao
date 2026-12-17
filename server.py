@@ -543,6 +543,8 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             _explore_cache = {
                 "count": len(places),
                 "tourism_count": sum(1 for p in places if p["type"] == "turismo"),
+                "bars_count": sum(1 for p in places if p["type"] == "bar"),
+                "restaurants_count": sum(1 for p in places if p["type"] == "restaurante"),
                 "food_count": sum(1 for p in places if p["type"] in ("bar", "restaurante")),
                 "places": places,
             }

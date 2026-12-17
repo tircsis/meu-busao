@@ -1052,6 +1052,13 @@ EXPLORE_BH_PLACES: List[Dict] = [
     },
 ]
 
+try:
+    from explore_bh_extra import EXTRA_BARS_BH, EXTRA_RESTAURANTS_BH
+    EXPLORE_BH_PLACES.extend(EXTRA_BARS_BH)
+    EXPLORE_BH_PLACES.extend(EXTRA_RESTAURANTS_BH)
+except ImportError:
+    pass
+
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6371000.0
@@ -1064,7 +1071,7 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def enrich_explore_places(conn: sqlite3.Connection) -> List[Dict]:
-    """Cruza os 68 locais de BH com as paradas reais do banco SQLite SUMOB/BHTrans."""
+    """Cruza todos os locais do catálogo Explore BH com as paradas reais do banco SQLite SUMOB/BHTrans."""
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
         """
