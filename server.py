@@ -658,7 +658,7 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT id, city_id, line_code, direction_key, slot_time, tag_id, category,
+                    SELECT id, city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, category,
                            ttl_min, created_at, updated_at, expires_at, confirmations
                     FROM v2_reports
                     WHERE city_id = ? AND line_code = ? AND expires_at > ? AND flags_count < 5
@@ -700,12 +700,20 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
         direction_key = str(body.get("direction_key") or "").strip()[:140]
         slot_raw = str(body.get("slot_time") or "").strip()
         slot_time = slot_raw if re.match(r"^\d{2}:\d{2}$", slot_raw) else ""
+        veh_raw = str(body.get("vehicle_number") or "").strip()
+        vehicle_number = re.sub(r"\D", "", veh_raw)[:5]
         avg_dur = int(body.get("avg_duration_min") or 0)
         dev_raw = str(body.get("device_hash") or self.client_address[0] or "anon")
         device_hash = re.sub(r"[^a-zA-Z0-9_-]", "", dev_raw)[:64] or "anon"
 
         if city_id not in V2_VALID_CITIES or not line_code:
             self.send_json({"error": "Cidade ou linha inválida."}, HTTPStatus.BAD_REQUEST)
+            return
+        if veh_raw and (not vehicle_number or veh_raw != vehicle_number):
+            self.send_json(
+                {"error": "Número do veículo inválido. Informe apenas dígitos (até 4 p/ Suplementar ou 5 p/ Convencional/MOVE)."},
+                HTTPStatus.BAD_REQUEST,
+            )
             return
 
         raw_tags = body.get("tags") if isinstance(body.get("tags"), list) else ([body.get("tag_id")] if body.get("tag_id") else [])
@@ -735,11 +743,11 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                 existing = conn.execute(
                     """
                     SELECT id, confirmations FROM v2_reports
-                    WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ?
+                    WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ? AND vehicle_number = ?
                       AND expires_at > ? AND flags_count < 5
                     ORDER BY updated_at DESC LIMIT 1
                     """,
-                    (city_id, line_code, tag_id, slot_time, now),
+                    (city_id, line_code, tag_id, slot_time, vehicle_number, now),
                 ).fetchone()
 
                 if existing:
@@ -752,23 +760,23 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
                         "UPDATE v2_reports SET confirmations = confirmations + ?, updated_at = ?, expires_at = ? WHERE id = ?",
                         (inc, now, expires_at, existing["id"]),
                     )
-                    processed.append({"id": existing["id"], "tag_id": tag_id, "action": "renewed"})
+                    processed.append({"id": existing["id"], "tag_id": tag_id, "vehicle_number": vehicle_number, "action": "renewed"})
                 else:
                     cur = conn.execute(
                         """
                         INSERT INTO v2_reports
-                        (city_id, line_code, direction_key, slot_time, tag_id, category, ttl_min,
+                        (city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, category, ttl_min,
                          created_at, updated_at, expires_at, confirmations, flags_count, device_hash)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
                         """,
-                        (city_id, line_code, direction_key, slot_time, tag_id, cat, ttl_min, now, now, expires_at, device_hash),
+                        (city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, cat, ttl_min, now, now, expires_at, device_hash),
                     )
                     new_id = cur.lastrowid
                     conn.execute(
                         "INSERT OR IGNORE INTO v2_report_votes (report_id, device_hash, vote_type, created_at) VALUES (?, ?, 'confirm', ?)",
                         (new_id, device_hash, now),
                     )
-                    processed.append({"id": new_id, "tag_id": tag_id, "action": "created"})
+                    processed.append({"id": new_id, "tag_id": tag_id, "vehicle_number": vehicle_number, "action": "created"})
             conn.commit()
         finally:
             conn.close()
@@ -866,6 +874,7 @@ def ensure_v2_reports_tables(conn):
           line_code TEXT NOT NULL,
           direction_key TEXT NOT NULL DEFAULT '',
           slot_time TEXT NOT NULL DEFAULT '',
+          vehicle_number TEXT NOT NULL DEFAULT '',
           tag_id TEXT NOT NULL,
           category TEXT NOT NULL,
           ttl_min INTEGER NOT NULL,
@@ -886,6 +895,10 @@ def ensure_v2_reports_tables(conn):
         );
         """
     )
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(v2_reports)").fetchall()]
+    if "vehicle_number" not in cols:
+        conn.execute("ALTER TABLE v2_reports ADD COLUMN vehicle_number TEXT NOT NULL DEFAULT ''")
+        conn.commit()
 
 
 _explore_cache = None

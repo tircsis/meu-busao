@@ -210,10 +210,11 @@
     };
   }
 
-  function localCreateReports({ city_id, line_code, direction_key, slot_time, tags, avg_duration_min }) {
+  function localCreateReports({ city_id, line_code, direction_key, slot_time, vehicle_number, tags, avg_duration_min }) {
     const now = Math.floor(Date.now() / 1000);
     const arr = readLocalReports();
     const processed = [];
+    const vehNum = String(vehicle_number || "").replace(/\D/g, "").slice(0, 5);
 
     tags.forEach((tagId) => {
       const meta = TAG_BY_ID[tagId];
@@ -227,6 +228,7 @@
           r.line_code === line_code &&
           r.tag_id === tagId &&
           (r.slot_time || "") === (slot_time || "") &&
+          (r.vehicle_number || "") === vehNum &&
           Number(r.expires_at) > now &&
           Number(r.flags_count || 0) < 5
       );
@@ -237,7 +239,7 @@
           existing.confirmations = Number(existing.confirmations || 1) + 1;
           markVotedLocal(existing.id, "confirm");
         }
-        processed.push({ id: existing.id, tag_id: tagId, action: "renewed" });
+        processed.push({ id: existing.id, tag_id: tagId, vehicle_number: vehNum, action: "renewed" });
       } else {
         const id = Date.now() + Math.floor(Math.random() * 999);
         arr.unshift({
@@ -246,6 +248,7 @@
           line_code,
           direction_key: direction_key || "",
           slot_time: slot_time || "",
+          vehicle_number: vehNum,
           tag_id: tagId,
           category: meta.category,
           ttl_min: ttlMin,
@@ -256,7 +259,7 @@
           flags_count: 0,
         });
         markVotedLocal(id, "confirm");
-        processed.push({ id, tag_id: tagId, action: "created" });
+        processed.push({ id, tag_id: tagId, vehicle_number: vehNum, action: "created" });
       }
     });
 

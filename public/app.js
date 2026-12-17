@@ -57,6 +57,8 @@
     exploreFilter: { query: "", type: "all", region: "all" },
     liveBusEnabled: false,
     liveBusTimer: null,
+    liveVehiclesCache: null,
+    myStopGpsTimer: null,
     lastNextBusShare: null,
 
     // v2.0 — Reportes Colaborativos, Notícias Oficiais, Ouvidoria e Multi-Cidades
@@ -67,6 +69,7 @@
     urgentNewsDismissed: false,
     lineReports: null,
     reportModalSlotTime: "",
+    reportVehicleNumber: "",
     selectedReportTags: [],
     reportEncourageIdx: 0,
 
@@ -235,6 +238,11 @@
     reportModalContext: $("report-modal-context"),
     btnCloseReportModal: $("btn-close-report-modal"),
     reportEncouragementBox: $("report-encouragement-box"),
+    reportVehicleRuleBadge: $("report-vehicle-rule-badge"),
+    reportLiveVehiclesWrap: $("report-live-vehicles-wrap"),
+    reportLiveVehiclesChips: $("report-live-vehicles-chips"),
+    reportVehicleInput: $("report-vehicle-input"),
+    btnClearReportVehicle: $("btn-clear-report-vehicle"),
     reportCategoriesContainer: $("report-categories-container"),
     reportModalFeedback: $("report-modal-feedback"),
     reportSelectedCount: $("report-selected-count"),
@@ -1443,12 +1451,13 @@
         <span class="my-stop-eta-time">${etaHHMM}</span>
         <span class="my-stop-eta-countdown">${countdownTxt}</span>
       </div>
+      <div id="my-stop-live-gps-slot"></div>
       <div class="my-stop-eta-detail">
-        Saída do ponto inicial às <strong>${bus.time}</strong> + tempo médio de <strong>${offset} min</strong> até o seu ponto${afterTxt}.
+        Estimativa do quadro oficial: saída às <strong>${bus.time}</strong> + tempo médio de <strong>${offset} min</strong> até o seu ponto${afterTxt}.
       </div>
       <div class="my-stop-actions">
         <button type="button" class="my-stop-action-btn primary" id="btn-mystop-alarm" data-slot-idx="${nextIdx}">🔔 Alarme p/ este ponto</button>
-        <button type="button" class="my-stop-action-btn" id="btn-mystop-map">Ver no mapa</button>
+        <button type="button" class="my-stop-action-btn" id="btn-mystop-map">🛰️ Ver no mapa</button>
         <button type="button" class="my-stop-action-btn" id="btn-mystop-change">Trocar ponto</button>
         <button type="button" class="my-stop-action-btn danger" id="btn-mystop-remove">Remover</button>
       </div>
@@ -1462,6 +1471,9 @@
     if (btnMap) {
       btnMap.addEventListener("click", () => {
         state.mapMode = "interactive";
+        state.liveBusEnabled = true;
+        if (el.btnLiveBusGps) el.btnLiveBusGps.classList.add("active");
+        if (el.mlegLiveWrap) el.mlegLiveWrap.classList.remove("hidden");
         setActiveTab("map");
         renderMapPanel({ lat: myStop.lat, lon: myStop.lon, name: `Meu Ponto: ${myStop.stop_name}` });
       });
@@ -1472,7 +1484,16 @@
     }
     const btnRemove = $("btn-mystop-remove");
     if (btnRemove) {
-      btnRemove.addEventListener("click", () => setMyStopForActiveDirection(null));
+      btnRemove.addEventListener("click", () => {
+        stopMyStopGpsPolling();
+        setMyStopForActiveDirection(null);
+      });
+    }
+
+    if (isViewingToday && state.simulatedMinutes === null) {
+      startMyStopLiveGps(myStop);
+    } else {
+      stopMyStopGpsPolling();
     }
   }
 
@@ -2166,13 +2187,23 @@
   }
 
   /* ------------------------------------------------------------------------
-     Tempo Real GPS da Frota (Dados Abertos PBH / SUMOB)
+     Tempo Real GPS da Frota (Dados Abertos PBH / SUMOB) + ETA no "Meu Ponto"
      ------------------------------------------------------------------------ */
+
+  function stopMyStopGpsPolling() {
+    if (state.myStopGpsTimer) {
+      clearInterval(state.myStopGpsTimer);
+      state.myStopGpsTimer = null;
+    }
+  }
 
   function stopLiveBusPolling(resetToggle = false) {
     if (state.liveBusTimer) {
       clearInterval(state.liveBusTimer);
       state.liveBusTimer = null;
+    }
+    if (resetToggle || state.currentView !== "line") {
+      stopMyStopGpsPolling();
     }
     if (resetToggle) {
       state.liveBusEnabled = false;
@@ -2181,6 +2212,212 @@
       if (el.mlegLiveWrap) el.mlegLiveWrap.classList.add("hidden");
       if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
     }
+  }
+
+  async function fetchLiveVehiclesForLine(code, isSup, forceFresh = false) {
+    const clean = String(code || "").trim().toUpperCase();
+    const sup = isSup ? "1" : "0";
+    if (!clean) return { available: false, vehicles: [], reason: "Linha inválida." };
+
+    const cached = state.liveVehiclesCache;
+    if (!forceFresh && cached && cached.code === clean && cached.sup === sup && Date.now() - cached.ts < 18000) {
+      return cached.data;
+    }
+
+    let data = null;
+    const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
+      .trim()
+      .replace(/\/+$/, "");
+
+    // 1. Proxy compartilhado de borda (cache 15s na Cloudflare)
+    if (cloudBase) {
+      try {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+        const edgeRes = await fetch(
+          `${cloudBase}/v2/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
+          { signal: ctrl ? ctrl.signal : undefined }
+        );
+        if (timer) clearTimeout(timer);
+        if (edgeRes.ok) {
+          const candidate = await edgeRes.json();
+          if (candidate && candidate.available) {
+            data = candidate;
+          }
+        }
+      } catch {
+        // fallback para proxy nativo Android / servidor local
+      }
+    }
+
+    // 2. Fallback: proxy nativo Android WebView ou servidor local Python
+    if (!data) {
+      try {
+        const res = await fetch(`./api/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          data = await res.json();
+        }
+      } catch {
+        data = null;
+      }
+    }
+
+    const result = data || {
+      available: false,
+      vehicles: [],
+      reason: "GPS ao vivo da PBH temporariamente indisponível nesta rede.",
+    };
+    state.liveVehiclesCache = { code: clean, sup, ts: Date.now(), data: result };
+    return result;
+  }
+
+  function computeLiveGpsEtaForMyStop(myStop, vehicles, itinerary) {
+    if (!myStop || !Number.isFinite(myStop.lat) || !Number.isFinite(myStop.lon)) {
+      return { approaching: null, totalOnline: 0 };
+    }
+    const list = Array.isArray(vehicles) ? vehicles : [];
+    const geo = window.MEUBUSAO_GEO;
+    if (!geo || !list.length) return { approaching: null, totalOnline: list.length };
+
+    const stops = itinerary && Array.isArray(itinerary.stops) ? itinerary.stops : [];
+    let best = null;
+
+    if (stops.length >= 2) {
+      // Localiza o índice do "Meu Ponto" no itinerário ativo
+      let myIdx = stops.findIndex((s) => Number(s.seq) === Number(myStop.seq));
+      if (myIdx < 0) {
+        let bestStopD = Infinity;
+        stops.forEach((s, idx) => {
+          const d = geo.haversineMeters(myStop.lat, myStop.lon, s.lat, s.lon);
+          if (d < bestStopD) {
+            bestStopD = d;
+            myIdx = idx;
+          }
+        });
+      }
+
+      if (myIdx >= 0) {
+        for (const v of list) {
+          if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon)) continue;
+          let vehIdx = -1;
+          let minRouteDist = Infinity;
+          for (let i = 0; i < stops.length; i++) {
+            const d = geo.haversineMeters(v.lat, v.lon, stops[i].lat, stops[i].lon);
+            if (d < minRouteDist) {
+              minRouteDist = d;
+              vehIdx = i;
+            }
+          }
+          // Ignora ônibus fora do corredor da linha (> 650 m) ou que já passaram do ponto do usuário
+          if (vehIdx < 0 || minRouteDist > 650 || vehIdx > myIdx) continue;
+
+          let routeDistM = 0;
+          if (vehIdx === myIdx) {
+            routeDistM = geo.haversineMeters(v.lat, v.lon, myStop.lat, myStop.lon);
+          } else {
+            routeDistM = geo.haversineMeters(v.lat, v.lon, stops[vehIdx].lat, stops[vehIdx].lon);
+            for (let i = vehIdx; i < myIdx; i++) {
+              routeDistM += geo.haversineMeters(stops[i].lat, stops[i].lon, stops[i + 1].lat, stops[i + 1].lon);
+            }
+          }
+
+          const rawKmh = Number(v.speed || 0);
+          const blendedKmh = rawKmh >= 8 && rawKmh <= 55 ? 0.5 * rawKmh + 0.5 * 22 : 20;
+          const effKmh = Math.max(14, Math.min(34, blendedKmh));
+          const etaMin = routeDistM < 130 ? 0 : Math.max(1, Math.round(((routeDistM / 1000) / effKmh) * 60));
+
+          if (!best || etaMin < best.etaMin || (etaMin === best.etaMin && routeDistM < best.distMeters)) {
+            best = { vehicle: v, etaMin, distMeters: Math.round(routeDistM), speedKmh: Math.round(rawKmh) };
+          }
+        }
+      }
+    } else {
+      // Fallback caso o itinerário ainda esteja carregando: distância urbana estimada (× 1,28)
+      for (const v of list) {
+        if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon)) continue;
+        const straightM = geo.haversineMeters(v.lat, v.lon, myStop.lat, myStop.lon);
+        if (straightM > 6000) continue;
+        const routeDistM = straightM * 1.28;
+        const rawKmh = Number(v.speed || 0);
+        const effKmh = Math.max(14, Math.min(34, rawKmh >= 8 && rawKmh <= 55 ? 0.5 * rawKmh + 0.5 * 22 : 20));
+        const etaMin = routeDistM < 130 ? 0 : Math.max(1, Math.round(((routeDistM / 1000) / effKmh) * 60));
+        if (!best || etaMin < best.etaMin) {
+          best = { vehicle: v, etaMin, distMeters: Math.round(routeDistM), speedKmh: Math.round(rawKmh) };
+        }
+      }
+    }
+
+    return { approaching: best, totalOnline: list.length };
+  }
+
+  function renderMyStopLiveGpsStrip(myStop, liveData) {
+    const slot = $("my-stop-live-gps-slot");
+    if (!slot || !liveData || !liveData.available) {
+      if (slot) slot.innerHTML = "";
+      return;
+    }
+
+    const itinerary = state.itineraryCache[state.activeDirectionKey] || null;
+    const calc = computeLiveGpsEtaForMyStop(myStop, liveData.vehicles || [], itinerary);
+
+    if (calc.approaching) {
+      const a = calc.approaching;
+      const vehId = String((a.vehicle && a.vehicle.id) || "").replace(/\D/g, "");
+      const vehLabel = vehId ? `Ônibus nº ${escapeHtml(vehId)}` : "Ônibus da linha";
+      const distLabel = a.distMeters >= 1000 ? `${(a.distMeters / 1000).toFixed(1).replace(".", ",")} km` : `${a.distMeters} m`;
+      const speedPart = a.speedKmh > 0 ? ` • ${a.speedKmh} km/h` : "";
+      const etaTxt = a.etaMin <= 0 ? "chegando agora (< 1 min)" : `a ~${a.etaMin} min do seu ponto`;
+      slot.innerHTML = `
+        <div class="my-stop-live-gps">
+          <span class="my-stop-live-gps-main">🟢 GPS ao vivo: ${vehLabel} ${etaTxt}</span>
+          <span class="my-stop-live-gps-sub">Aprox. ${distLabel} de distância${speedPart} • Dados Abertos PBH</span>
+        </div>
+      `;
+    } else if (calc.totalOnline > 0) {
+      const plural = calc.totalOnline === 1 ? "ônibus circulando" : "ônibus circulando";
+      slot.innerHTML = `
+        <div class="my-stop-live-gps is-info">
+          <span class="my-stop-live-gps-main">🛰️ GPS PBH ativo: ${calc.totalOnline} ${plural} nesta linha agora</span>
+          <span class="my-stop-live-gps-sub">Toque em "🛰️ Ver no mapa" para acompanhar a posição real da frota.</span>
+        </div>
+      `;
+    } else {
+      slot.innerHTML = "";
+    }
+  }
+
+  function startMyStopLiveGps(myStop) {
+    stopMyStopGpsPolling();
+    if (!state.lineData || !myStop || state.currentView !== "line") return;
+    const route = state.lineData.route;
+    const code = route.short_name;
+    const isSup = Boolean(route.is_suplementar);
+
+    const run = async (forceFresh) => {
+      if (state.currentView !== "line" || !state.lineData || state.lineData.route.short_name !== code) {
+        stopMyStopGpsPolling();
+        return;
+      }
+      // Garante o itinerário carregado para calcular distância real ao longo do trajeto
+      if (!state.itineraryCache[state.activeDirectionKey]) {
+        await loadItineraryForActiveDirection().catch(() => null);
+      }
+      const liveData = await fetchLiveVehiclesForLine(code, isSup, forceFresh);
+      if (state.currentView === "line" && state.lineData && state.lineData.route.short_name === code) {
+        renderMyStopLiveGpsStrip(myStop, liveData);
+      }
+    };
+
+    run(false);
+    state.myStopGpsTimer = setInterval(() => {
+      if (state.currentView === "line" && state.activeTab === "schedule" && getActiveMyStop()) {
+        run(true);
+      } else if (state.currentView !== "line") {
+        stopMyStopGpsPolling();
+      }
+    }, 25000);
   }
 
   function startLiveBusPolling() {
@@ -2212,46 +2449,12 @@
     if (!state.lineData || !el.liveBusStatus) return;
     const route = state.lineData.route;
     const code = route.short_name;
-    const sup = route.is_suplementar ? "1" : "0";
 
     el.liveBusStatus.classList.remove("hidden", "is-warn");
     el.liveBusStatus.textContent = `🛰️ Buscando posição GPS ao vivo da linha ${code} (Dados Abertos PBH)...`;
 
     try {
-      let data = null;
-      const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
-        .trim()
-        .replace(/\/+$/, "");
-
-      // 1. Tenta o proxy compartilhado de borda (cache 15s na Cloudflare — protege servidor da PBH sob pico)
-      if (cloudBase) {
-        try {
-          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-          const edgeRes = await fetch(
-            `${cloudBase}/v2/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`,
-            { signal: ctrl ? ctrl.signal : undefined }
-          );
-          if (timer) clearTimeout(timer);
-          if (edgeRes.ok) {
-            const candidate = await edgeRes.json();
-            if (candidate && candidate.available) {
-              data = candidate;
-            }
-          }
-        } catch {
-          // fallback transparente para proxy nativo Android / servidor local
-        }
-      }
-
-      // 2. Fallback: proxy nativo Android WebView ou servidor local Python
-      if (!data) {
-        const res = await fetch(`./api/realtime?linha=${encodeURIComponent(code)}&suplementar=${sup}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) throw new Error(`HTTP_${res.status}`);
-        data = await res.json();
-      }
+      const data = await fetchLiveVehiclesForLine(code, Boolean(route.is_suplementar), true);
 
       if (state.leafletLayers.liveBusGroup) {
         state.leafletLayers.liveBusGroup.clearLayers();
@@ -4192,13 +4395,17 @@
           if (!tag) return "";
           const fresh = v2.formatAgoAndFreshness(r, server_now);
           const slotPart = r.slot_time ? ` • Ônibus das ${escapeHtml(r.slot_time)}` : "";
+          const vehDigits = String(r.vehicle_number || "").replace(/\D/g, "");
+          const vehBadge = vehDigits
+            ? `<span class="report-veh-badge">🚌 Veículo ${escapeHtml(vehDigits)}</span>`
+            : "";
           const conf = Number(r.confirmations || 1);
           const confLabel = conf === 1 ? "1 relato" : `${conf} confirmações`;
           const alreadyConfirmed = v2.hasVotedLocal(r.id, "confirm");
           return `
             <div class="report-item tone-${escapeHtml(tag.tone)} ${fresh.freshnessClass}">
               <div class="report-item-main">
-                <div class="report-item-label">${tag.icon} ${escapeHtml(tag.label)}</div>
+                <div class="report-item-label">${tag.icon} ${escapeHtml(tag.label)} ${vehBadge}</div>
                 <div class="report-item-meta">${escapeHtml(fresh.agoLabel)} • ${confLabel}${slotPart} • expira em ~${fresh.remainingMin} min</div>
               </div>
               <div class="report-item-actions">
@@ -4235,19 +4442,99 @@
     }
   }
 
+  function syncReportVehicleUI(val) {
+    const isSup = Boolean(state.lineData && state.lineData.route && state.lineData.route.is_suplementar);
+    const maxLen = isSup ? 4 : 5;
+    const digits = String(val || "").replace(/\D/g, "").slice(0, maxLen);
+    state.reportVehicleNumber = digits;
+    if (el.reportVehicleInput && el.reportVehicleInput.value !== digits) {
+      el.reportVehicleInput.value = digits;
+    }
+    if (el.btnClearReportVehicle) {
+      el.btnClearReportVehicle.classList.toggle("hidden", !digits);
+    }
+    if (el.reportLiveVehiclesChips) {
+      el.reportLiveVehiclesChips.querySelectorAll("[data-live-veh]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.liveVeh === digits && Boolean(digits));
+      });
+    }
+  }
+
+  function renderReportLiveVehicleChips(vehicles, isSup) {
+    if (!el.reportLiveVehiclesWrap || !el.reportLiveVehiclesChips) return;
+    const maxLen = isSup ? 4 : 5;
+    const seen = new Set();
+    const ids = [];
+    (Array.isArray(vehicles) ? vehicles : []).forEach((v) => {
+      const d = String((v && v.id) || "").replace(/\D/g, "").slice(0, maxLen);
+      if (d && !seen.has(d)) {
+        seen.add(d);
+        ids.push(d);
+      }
+    });
+    if (!ids.length) {
+      el.reportLiveVehiclesWrap.classList.add("hidden");
+      el.reportLiveVehiclesChips.innerHTML = "";
+      return;
+    }
+    el.reportLiveVehiclesWrap.classList.remove("hidden");
+    el.reportLiveVehiclesChips.innerHTML = ids
+      .slice(0, 8)
+      .map(
+        (id) =>
+          `<button class="report-live-veh-chip ${state.reportVehicleNumber === id ? "active" : ""}" type="button" data-live-veh="${escapeHtml(id)}">🚌 ${escapeHtml(id)}</button>`
+      )
+      .join("");
+  }
+
   function openReportModal(slotTime = "") {
     const v2 = window.MEUBUSAO_V2;
     if (!v2 || !el.reportModal || !state.lineData) return;
 
     state.reportModalSlotTime = slotTime || "";
+    state.reportVehicleNumber = "";
     state.selectedReportTags = [];
 
     const route = state.lineData.route;
+    const isSup = Boolean(route.is_suplementar);
     const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
     if (el.reportModalContext) {
       const slotTxt = slotTime ? ` • Horário ${slotTime}` : " • Viagem atual";
       el.reportModalContext.textContent = `Linha ${route.short_name}${slotTxt}${dirObj ? ` (${dirObj.mode_label})` : ""}`;
     }
+
+    // Configura regra numérica conforme tipo da linha (5 dígitos Convencional/MOVE | até 4 Suplementar)
+    if (el.reportVehicleRuleBadge) {
+      el.reportVehicleRuleBadge.textContent = isSup
+        ? "Até 4 dígitos • Suplementar"
+        : "5 dígitos • Convencional/MOVE";
+    }
+    if (el.reportVehicleInput) {
+      el.reportVehicleInput.maxLength = isSup ? 4 : 5;
+      el.reportVehicleInput.placeholder = isSup
+        ? "Ex.: 1234 (até 4 dígitos)"
+        : "Ex.: 40821 (5 dígitos)";
+      el.reportVehicleInput.value = "";
+    }
+    syncReportVehicleUI("");
+
+    // Carrega chips dos veículos ao vivo (se disponíveis via GPS PBH) para seleção com 1 toque
+    if (el.reportLiveVehiclesWrap) el.reportLiveVehiclesWrap.classList.add("hidden");
+    const modalLineCode = route.short_name;
+    fetchLiveVehiclesForLine(modalLineCode, isSup, false)
+      .then((liveData) => {
+        if (
+          el.reportModal &&
+          !el.reportModal.classList.contains("hidden") &&
+          state.lineData &&
+          state.lineData.route.short_name === modalLineCode &&
+          liveData &&
+          liveData.available
+        ) {
+          renderReportLiveVehicleChips(liveData.vehicles || [], isSup);
+        }
+      })
+      .catch(() => null);
 
     // Alterna entre as duas mensagens de incentivo ao feedback
     const msg = v2.ENCOURAGEMENT_MESSAGES[state.reportEncourageIdx % v2.ENCOURAGEMENT_MESSAGES.length];
@@ -4305,6 +4592,31 @@
     const v2 = window.MEUBUSAO_V2;
     if (!v2 || !state.lineData || state.selectedReportTags.length === 0) return;
 
+    const route = state.lineData.route;
+    const isSup = Boolean(route.is_suplementar);
+    const vehNum = String((el.reportVehicleInput && el.reportVehicleInput.value) || state.reportVehicleNumber || "")
+      .replace(/\D/g, "");
+
+    if (vehNum) {
+      if (!isSup && vehNum.length !== 5) {
+        if (el.reportModalFeedback) {
+          el.reportModalFeedback.textContent =
+            "Para linha Convencional ou MOVE, informe os 5 dígitos do veículo (ou deixe em branco).";
+          el.reportModalFeedback.classList.remove("hidden");
+        }
+        return;
+      }
+      if (isSup && (vehNum.length < 1 || vehNum.length > 4)) {
+        if (el.reportModalFeedback) {
+          el.reportModalFeedback.textContent =
+            "Para linha Suplementar, informe até 4 dígitos do veículo (ou deixe em branco).";
+          el.reportModalFeedback.classList.remove("hidden");
+        }
+        return;
+      }
+    }
+
+    if (el.reportModalFeedback) el.reportModalFeedback.classList.add("hidden");
     el.btnSubmitReport.disabled = true;
     el.btnSubmitReport.textContent = "Enviando...";
     const dirObj = state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey);
@@ -4313,9 +4625,10 @@
     const res = await v2.submitLineReports(
       {
         city_id: state.cityId,
-        line_code: state.lineData.route.short_name,
+        line_code: route.short_name,
         direction_key: state.activeDirectionKey || "",
         slot_time: state.reportModalSlotTime || "",
+        vehicle_number: vehNum,
         avg_duration_min: dirObj ? Number(dirObj.avg_duration_min || 0) : 0,
         tags: state.selectedReportTags.slice(0, 4),
       },
@@ -4353,7 +4666,7 @@
       el.btnRefreshNews.addEventListener("click", () => loadAndRenderNews(true));
     }
 
-    // Relatos dos passageiros: abrir modal, confirmar ("Ainda está assim") e sinalizar
+    // Relatos dos passageiros: abrir modal, número do veículo (apenas dígitos), confirmar e sinalizar
     if (el.btnOpenReportModal) {
       el.btnOpenReportModal.addEventListener("click", () => openReportModal(""));
     }
@@ -4363,6 +4676,27 @@
     if (el.reportModal) {
       el.reportModal.addEventListener("click", (e) => {
         if (e.target === el.reportModal) closeReportModal();
+      });
+    }
+    if (el.reportVehicleInput) {
+      el.reportVehicleInput.addEventListener("input", (e) => {
+        syncReportVehicleUI(e.target.value);
+        if (el.reportModalFeedback) el.reportModalFeedback.classList.add("hidden");
+      });
+    }
+    if (el.btnClearReportVehicle) {
+      el.btnClearReportVehicle.addEventListener("click", () => {
+        syncReportVehicleUI("");
+        if (el.reportModalFeedback) el.reportModalFeedback.classList.add("hidden");
+      });
+    }
+    if (el.reportLiveVehiclesChips) {
+      el.reportLiveVehiclesChips.addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-live-veh]");
+        if (!chip) return;
+        const val = chip.dataset.liveVeh;
+        syncReportVehicleUI(state.reportVehicleNumber === val ? "" : val);
+        if (el.reportModalFeedback) el.reportModalFeedback.classList.add("hidden");
       });
     }
     if (el.reportCategoriesContainer) {

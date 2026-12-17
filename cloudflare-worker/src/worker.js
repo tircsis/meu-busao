@@ -86,6 +86,12 @@ function cleanSlot(val) {
   return /^\d{2}:\d{2}$/.test(s) ? s : "";
 }
 
+function cleanVehicleNumber(val) {
+  // Aceita estritamente dígitos (1 a 5 dígitos: até 4 p/ Suplementar, 5 p/ Convencional/MOVE)
+  const digits = String(val || "").replace(/\D/g, "").slice(0, 5);
+  return /^\d{1,5}$/.test(digits) ? digits : "";
+}
+
 function cleanHash(val, fallbackIp) {
   const raw = String(val || fallbackIp || "anon")
     .trim()
@@ -212,16 +218,36 @@ async function handleGetReports(env, url, ctx) {
   const now = Math.floor(Date.now() / 1000);
   const sevenDaysAgo = now - 7 * 86400;
 
-  const activeRes = await env.DB.prepare(
-    `SELECT id, city_id, line_code, direction_key, slot_time, tag_id, category,
-            ttl_min, created_at, updated_at, expires_at, confirmations
-     FROM reports
-     WHERE city_id = ? AND line_code = ? AND expires_at > ? AND flags_count < 5
-     ORDER BY updated_at DESC
-     LIMIT 30`
-  )
-    .bind(cityId, lineCode, now)
-    .all();
+  let activeRes;
+  try {
+    activeRes = await env.DB.prepare(
+      `SELECT id, city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, category,
+              ttl_min, created_at, updated_at, expires_at, confirmations
+       FROM reports
+       WHERE city_id = ? AND line_code = ? AND expires_at > ? AND flags_count < 5
+       ORDER BY updated_at DESC
+       LIMIT 30`
+    )
+      .bind(cityId, lineCode, now)
+      .all();
+  } catch {
+    // Auto-migração caso a tabela antiga ainda não tenha a coluna vehicle_number
+    try {
+      await env.DB.prepare(`ALTER TABLE reports ADD COLUMN vehicle_number TEXT NOT NULL DEFAULT ''`).run();
+    } catch {
+      // coluna já existe
+    }
+    activeRes = await env.DB.prepare(
+      `SELECT id, city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, category,
+              ttl_min, created_at, updated_at, expires_at, confirmations
+       FROM reports
+       WHERE city_id = ? AND line_code = ? AND expires_at > ? AND flags_count < 5
+       ORDER BY updated_at DESC
+       LIMIT 30`
+    )
+      .bind(cityId, lineCode, now)
+      .all();
+  }
 
   const statsRes = await env.DB.prepare(
     `SELECT tag_id, category, COUNT(*) AS reports_count, SUM(confirmations) AS total_confirmations
@@ -270,12 +296,17 @@ async function handleCreateReport(env, request, url, ctx) {
   const lineCode = cleanCode(body.line_code);
   const directionKey = String(body.direction_key || "").trim().slice(0, 140);
   const slotTime = cleanSlot(body.slot_time);
+  const rawVehicle = String(body.vehicle_number || "").trim();
+  const vehicleNumber = cleanVehicleNumber(rawVehicle);
   const avgDurationMin = Number(body.avg_duration_min || 0);
   const ip = request.headers.get("CF-Connecting-IP") || "";
   const deviceHash = cleanHash(body.device_hash, ip);
 
   if (!VALID_CITIES.has(cityId) || !lineCode) {
     return jsonResp({ error: "Cidade ou linha inválida." }, 400);
+  }
+  if (rawVehicle && (!vehicleNumber || rawVehicle !== vehicleNumber)) {
+    return jsonResp({ error: "Número do veículo inválido. Informe apenas dígitos (até 4 para Suplementar ou 5 para Convencional/MOVE)." }, 400);
   }
 
   // Valida estritamente a whitelist de tags (bloqueia qualquer texto livre)
@@ -304,6 +335,13 @@ async function handleCreateReport(env, request, url, ctx) {
     return jsonResp({ error: "Muitos envios seguidos. Aguarde alguns minutos." }, 429);
   }
 
+  // Garante coluna vehicle_number em bancos migrados
+  try {
+    await env.DB.prepare(`ALTER TABLE reports ADD COLUMN vehicle_number TEXT NOT NULL DEFAULT ''`).run();
+  } catch {
+    // já existe
+  }
+
   const processed = [];
   for (const tagId of tags) {
     const meta = TAG_CATALOG[tagId];
@@ -312,12 +350,12 @@ async function handleCreateReport(env, request, url, ctx) {
 
     const existing = await env.DB.prepare(
       `SELECT id, confirmations FROM reports
-       WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ?
+       WHERE city_id = ? AND line_code = ? AND tag_id = ? AND slot_time = ? AND vehicle_number = ?
          AND expires_at > ? AND flags_count < 5
        ORDER BY updated_at DESC
        LIMIT 1`
     )
-      .bind(cityId, lineCode, tagId, slotTime, now)
+      .bind(cityId, lineCode, tagId, slotTime, vehicleNumber, now)
       .first();
 
     if (existing) {
@@ -335,19 +373,20 @@ async function handleCreateReport(env, request, url, ctx) {
       )
         .bind(inc, now, expiresAt, existing.id)
         .run();
-      processed.push({ id: existing.id, tag_id: tagId, action: "renewed" });
+      processed.push({ id: existing.id, tag_id: tagId, vehicle_number: vehicleNumber, action: "renewed" });
     } else {
       const ins = await env.DB.prepare(
         `INSERT INTO reports
-         (city_id, line_code, direction_key, slot_time, tag_id, category, ttl_min,
+         (city_id, line_code, direction_key, slot_time, vehicle_number, tag_id, category, ttl_min,
           created_at, updated_at, expires_at, confirmations, flags_count, device_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`
       )
         .bind(
           cityId,
           lineCode,
           directionKey,
           slotTime,
+          vehicleNumber,
           tagId,
           meta.category,
           ttlMin,
@@ -367,7 +406,7 @@ async function handleCreateReport(env, request, url, ctx) {
           .bind(newId, deviceHash, now)
           .run();
       }
-      processed.push({ id: newId, tag_id: tagId, action: "created" });
+      processed.push({ id: newId, tag_id: tagId, vehicle_number: vehicleNumber, action: "created" });
     }
   }
 

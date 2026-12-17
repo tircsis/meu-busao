@@ -8,6 +8,7 @@
 ## 2. Google AdMob + Compra no App (`remove_ads`)
 - **ID do aplicativo AdMob:** `ca-app-pub-9195249549051056~6819212604`
 - **ID do bloco Banner (rodapé):** `ca-app-pub-9195249549051056/5015176345`
+- **ID do bloco Intersticial (1×/sessão + 15 min cooldown em Explore/Notícias):** `ca-app-pub-9195249549051056/4782868325`
 - **Produto de compra única (Google Play Billing 8.3.0):** ID exato **`remove_ads`** (em *Monetizar com o Google Play → Produtos → Produtos no app / Produtos de compra única*).
 - **Classificação de conteúdo:** marque **Sim** na pergunta *"A aplicação permite que os utilizadores comprem artigos digitais?"*.
 - **Após o app ser aprovado na Google Play:** volte em **AdMob → Apps → Meu Busão → Configurações do app** e vincule à Google Play Store.
@@ -20,12 +21,13 @@
   `Meu Busão — Horários BH`
 
 - **Descrição curta (máx. 80 caracteres):**
-  `Horários BH, relatos ao vivo dos passageiros, notícias oficiais e como chegar.`
+  `Horários BH, GPS ao vivo no seu ponto, relatos dos passageiros e notícias PBH.`
 
 - **Notas da versão (O que há de novo na v2.0.0):**
 ```text
 Novidades da versão 2.0.0:
-• Relatos em tempo real dos passageiros: veja e reporte lotação, atraso, ar-condicionado, motorista e segurança em 1 toque (apenas opções pré-definidas, sem texto livre, com expiração dinâmica e botão "Ainda está assim").
+• GPS ao vivo direto no "Meu Ponto": quando há ônibus da linha transmitindo GPS pela PBH a caminho do seu ponto, o app calcula a distância real e mostra em quantos minutos ele chega (mantendo a estimativa oficial como plano B offline).
+• Relatos ao vivo dos passageiros com nº do veículo: veja e reporte lotação, atraso, ar-condicionado, motorista e segurança em 1 toque (opções pré-definidas, sem texto livre, com opção de informar ou selecionar o nº do veículo — 5 dígitos Convencional/MOVE ou até 4 para Suplementar).
 • Aba Notícias Oficiais em Tempo Real: comunicados oficiais da PBH / SUMOB / BHTrans com destaque urgente no topo para paralisações, desvios e operações especiais.
 • Reclamações e Sugestões Oficiais: atalho direto ao final do quadro de horários para o Portal de Serviços PBH / SUMOB e Ouvidoria 156.
 • Arquitetura Multi-Cidades pronta: escolha sua cidade no primeiro acesso ou nas Configurações (Belo Horizonte ativa + próximas capitais em preparação).

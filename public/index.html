@@ -780,6 +780,36 @@
       </div>
       <div class="modal-body">
         <div id="report-encouragement-box" class="report-encouragement-box"></div>
+
+        <!-- Identificação numérica opcional do veículo (apenas dígitos, zero texto livre) -->
+        <div class="report-vehicle-box">
+          <div class="report-vehicle-head">
+            <label for="report-vehicle-input" class="report-vehicle-label">🚌 Número do veículo <span class="report-vehicle-opt">(opcional)</span></label>
+            <span id="report-vehicle-rule-badge" class="report-vehicle-rule">5 dígitos • Convencional/MOVE</span>
+          </div>
+          <div id="report-live-vehicles-wrap" class="report-live-vehicles-wrap hidden">
+            <span class="report-live-vehicles-hint">🛰️ Ônibus ao vivo na linha — toque para selecionar:</span>
+            <div id="report-live-vehicles-chips" class="report-live-vehicles-chips"></div>
+          </div>
+          <div class="report-vehicle-input-row">
+            <input
+              id="report-vehicle-input"
+              class="report-vehicle-input"
+              type="tel"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="5"
+              autocomplete="off"
+              placeholder="Ex.: 40821 (apenas números)"
+              aria-describedby="report-vehicle-help"
+            />
+            <button id="btn-clear-report-vehicle" class="report-vehicle-clear hidden" type="button" aria-label="Limpar número do veículo">Limpar</button>
+          </div>
+          <p id="report-vehicle-help" class="report-vehicle-help">
+            Informe o nº pintado na lateral/frente do ônibus (5 dígitos para Convencional/MOVE ou até 4 para Suplementar). Somente números.
+          </p>
+        </div>
+
         <p class="report-rules-hint">
           Selecione até <strong>4 opções</strong> abaixo (sem texto livre, para manter o app seguro e ágil para todos):
         </p>

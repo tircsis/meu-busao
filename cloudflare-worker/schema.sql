@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS reports (
   line_code TEXT NOT NULL,
   direction_key TEXT NOT NULL DEFAULT '',
   slot_time TEXT NOT NULL DEFAULT '',
+  vehicle_number TEXT NOT NULL DEFAULT '',
   tag_id TEXT NOT NULL,
   category TEXT NOT NULL,
   ttl_min INTEGER NOT NULL,

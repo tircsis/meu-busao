@@ -4161,3 +4161,170 @@ body.has-web-ad .app-shell {
     height: 40px;
   }
 }
+
+
+/* ==========================================================================
+   v2.0 — GPS Ao Vivo no "Meu Ponto" & Identificação Numérica do Veículo
+   ========================================================================== */
+
+.my-stop-live-gps {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  line-height: 1.38;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid #A7F3D0;
+  background: #ECFDF5;
+  color: #065F46;
+}
+
+.my-stop-live-gps.is-info {
+  border-color: #BFDBFE;
+  background: #EFF6FF;
+  color: #1E40AF;
+}
+
+.my-stop-live-gps-main {
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+.my-stop-live-gps-sub {
+  font-size: 0.73rem;
+  opacity: 0.9;
+}
+
+.report-vehicle-box {
+  background: #F8FAFC;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 12px;
+  padding: 10px 11px;
+  margin-bottom: 12px;
+}
+
+.report-vehicle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.report-vehicle-label {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--brand-navy);
+}
+
+.report-vehicle-opt {
+  font-weight: 600;
+  color: #64748B;
+}
+
+.report-vehicle-rule {
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: #1D4ED8;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.report-live-vehicles-wrap {
+  margin-bottom: 8px;
+}
+
+.report-live-vehicles-hint {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #047857;
+  margin-bottom: 5px;
+}
+
+.report-live-vehicles-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.report-live-veh-chip {
+  border: 1.5px solid #A7F3D0;
+  background: #ECFDF5;
+  color: #065F46;
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.report-live-veh-chip.active {
+  background: #059669;
+  border-color: #047857;
+  color: #FFFFFF;
+}
+
+.report-vehicle-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-vehicle-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1.5px solid #94A3B8;
+  background: #FFFFFF;
+  color: var(--brand-navy);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.report-vehicle-input:focus {
+  outline: none;
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(19, 108, 173, 0.14);
+}
+
+.report-vehicle-clear {
+  flex-shrink: 0;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #475569;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.report-vehicle-help {
+  margin: 6px 0 0;
+  font-size: 0.71rem;
+  color: #64748B;
+  line-height: 1.35;
+}
+
+.report-veh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: #0B3D60;
+  color: #FFFFFF;
+  font-size: 0.69rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
