@@ -6,6 +6,7 @@
   "use strict";
 
   const STORAGE_FAVS = "meubusao_favorites_v1";
+  const STORAGE_FAV_DIRECTIONS = "meubusao_fav_directions_v1";
   const STORAGE_STARTUP_LINES = "meubusao_startup_lines_v1";
   const STORAGE_RECENT = "meubusao_recent_v1";
   const STORAGE_GMAPS_KEY = "meubusao_gmaps_key_v1";
@@ -17,6 +18,7 @@
     category: "all",
     searchQuery: "",
     favorites: loadJSON(STORAGE_FAVS, []),
+    favoriteDirections: loadJSON(STORAGE_FAV_DIRECTIONS, {}), // short_name -> { direction_key, mode_label, pc_label }
     startupLines: loadJSON(STORAGE_STARTUP_LINES, []),
     recent: loadJSON(STORAGE_RECENT, []),
     myStops: loadJSON(STORAGE_MY_STOPS, {}), // direction_key -> { stop_name, street_name, seq, lat, lon, time_offset_min }
@@ -726,9 +728,12 @@
       state.itineraryCache = data.itineraries ? { ...data.itineraries } : {};
       const bh = getBHNow();
 
-      // Seleciona sentido preferido (se veio do Como Chegar) ou primeiro disponível
+      // Seleciona sentido preferido (se veio do Como Chegar), modalidade salva da linha favorita ou primeiro disponível
+      const savedFavDir = resolveSavedFavoriteDirection(code, data.directions || []);
       if (preferredDirKey && data.directions.some((d) => d.direction_key === preferredDirKey)) {
         state.activeDirectionKey = preferredDirKey;
+      } else if (savedFavDir) {
+        state.activeDirectionKey = savedFavDir;
       } else {
         state.activeDirectionKey = data.directions.length ? data.directions[0].direction_key : null;
       }
@@ -1002,11 +1007,52 @@
     el.startupSearchResults.classList.remove("hidden");
   }
 
+  function saveFavoriteDirection(shortName, dirKey) {
+    const code = String(shortName || "").trim();
+    if (!code || !dirKey) return;
+    if (!state.favorites.includes(code) && !state.startupLines.includes(code)) return;
+    const dirs = (state.lineData && state.lineData.route && state.lineData.route.short_name === code && state.lineData.directions) || [];
+    const dirObj = dirs.find((d) => d.direction_key === dirKey) || null;
+    state.favoriteDirections[code] = {
+      direction_key: dirKey,
+      mode_label: dirObj ? String(dirObj.mode_label || "") : "",
+      pc_label: dirObj ? String(dirObj.pc_label || "") : "",
+    };
+    saveJSON(STORAGE_FAV_DIRECTIONS, state.favoriteDirections);
+  }
+
+  function resolveSavedFavoriteDirection(shortName, directions) {
+    const code = String(shortName || "").trim();
+    if (!code || (!state.favorites.includes(code) && !state.startupLines.includes(code))) return null;
+    const saved = state.favoriteDirections && state.favoriteDirections[code];
+    if (!saved || !Array.isArray(directions) || !directions.length) return null;
+    // 1. Correspondência exata por direction_key
+    if (saved.direction_key && directions.some((d) => d.direction_key === saved.direction_key)) {
+      return saved.direction_key;
+    }
+    // 2. Fallback resiliente caso a SUMOB mude o ID interno (casa por modalidade + PC)
+    if (saved.mode_label) {
+      const byModeAndPc = directions.find(
+        (d) =>
+          String(d.mode_label || "") === saved.mode_label &&
+          (!saved.pc_label || String(d.pc_label || "") === saved.pc_label)
+      );
+      if (byModeAndPc) return byModeAndPc.direction_key;
+      const byMode = directions.find((d) => String(d.mode_label || "") === saved.mode_label);
+      if (byMode) return byMode.direction_key;
+    }
+    return null;
+  }
+
   function toggleFavorite(shortName) {
     const idx = state.favorites.indexOf(shortName);
     let added = false;
     if (idx >= 0) {
       state.favorites.splice(idx, 1);
+      if (state.favoriteDirections && state.favoriteDirections[shortName]) {
+        delete state.favoriteDirections[shortName];
+        saveJSON(STORAGE_FAV_DIRECTIONS, state.favoriteDirections);
+      }
       if (state.startupLines.includes(shortName)) {
         unpinStartupLine(shortName);
       }
@@ -1014,6 +1060,15 @@
     } else {
       state.favorites.unshift(shortName);
       added = true;
+      // Já salva o sentido / modalidade atualmente selecionado na tela para esta linha favorita
+      if (
+        state.lineData &&
+        state.lineData.route &&
+        state.lineData.route.short_name === shortName &&
+        state.activeDirectionKey
+      ) {
+        saveFavoriteDirection(shortName, state.activeDirectionKey);
+      }
     }
     saveJSON(STORAGE_FAVS, state.favorites);
     updateFavoriteButton();
@@ -2809,6 +2864,9 @@
       state.directionMenuOpen = false;
       state.tripLeg = "ida";
       state.selectedSlotIndex = null;
+      if (state.lineData && state.lineData.route) {
+        saveFavoriteDirection(state.lineData.route.short_name, state.activeDirectionKey);
+      }
       // Se o dia ativo não tem partidas nessa modalidade (ex.: Direta só roda em Dia Útil), alterna para o primeiro dia com partidas
       const sched = (state.lineData && state.lineData.schedules[state.activeDirectionKey]) || {};
       if ((sched[state.activeDay] || []).length === 0) {
