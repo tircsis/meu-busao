@@ -12,7 +12,7 @@
   "use strict";
 
   const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=br.com.meubusao.bh";
-  const REMOTE_DATA_BASE = "https://tircsis.github.io/meu-busao/data";
+  const REMOTE_DATA_BASE = "https://meubusao.app/data";
   const LIVE_CACHE_NAME = "meubusao-live-data-v1";
   const STORAGE_LIVE_META = "meubusao_live_sync_meta_v1";
 

@@ -294,7 +294,7 @@
 
   const REPORTS_CLIENT_TTL_MS = 30 * 1000;
   const NEWS_CLIENT_TTL_MS = 15 * 60 * 1000;
-  const STATIC_CDN_DATA_BASE = "https://tircsis.github.io/meu-busao/data";
+  const STATIC_CDN_DATA_BASE = "https://meubusao.app/data";
   const _reportsMemCache = new Map();
 
   function reportsCacheKey(cityId, lineCode) {
