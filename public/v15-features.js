@@ -244,7 +244,7 @@
       myStopName && myStopTime
         ? ` (passa no ponto ${myStopName} às ${myStopTime})`
         : "";
-    const text = `🚌 Próximo ${lineCode}${modeTxt} sai às ${nextTime}${myStopPart} — via Meu Busão BH: ${PLAY_STORE_URL}`;
+    const text = `🚌 Próximo ${lineCode}${modeTxt} sai às ${nextTime}${myStopPart} — via Meu Busão: ${PLAY_STORE_URL}`;
 
     // 1. Ponte nativa Android (abre direto menu de compartilhamento do celular com WhatsApp)
     if (window.MeuBusaoShare && typeof window.MeuBusaoShare.shareText === "function") {
@@ -258,7 +258,7 @@
     // 2. Web Share API nativa (mobile browsers)
     if (navigator.share) {
       try {
-        await navigator.share({ title: `Meu Busão BH — Linha ${lineCode}`, text });
+        await navigator.share({ title: `Meu Busão — Linha ${lineCode}`, text });
         return true;
       } catch {
         // usuário cancelou ou não suportado

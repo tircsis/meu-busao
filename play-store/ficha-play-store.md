@@ -18,10 +18,10 @@
 ## 3. Textos Prontos para a Ficha da Loja (Português — Brasil)
 
 - **Nome do app (máx. 30 caracteres):**
-  `Meu Busão — Horários BH`
+  `Meu Busão - Horários de Ônibus`
 
 - **Descrição curta (máx. 80 caracteres):**
-  `Horários BH, GPS ao vivo no seu ponto, relatos dos passageiros e notícias PBH.`
+  `Horários de ônibus, GPS ao vivo no ponto, relatos, notícias e +320 bares em BH!`
 
 - **Notas da versão (O que há de novo na v2.0.0 — máx. 500 caracteres):**
 ```text
