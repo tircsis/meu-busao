@@ -208,6 +208,12 @@ def commit_city_dir(city_id: str, tmp_dir: str):
     os.rename(tmp_dir, out_dir)
 
 
+def export_city_explore(city_id: str, out_dir: str):
+    from explore_cities_mg import build_city_explore_payload
+    payload = build_city_explore_payload(city_id, city_dir=out_dir)
+    return write_json(os.path.join(out_dir, f"explore_{city_id}.json"), payload)
+
+
 def export_city_news(city_id: str, out_dir: str):
     news = fetch_official_news(city_id)
     return write_json(os.path.join(out_dir, f"news_{city_id}.json"), news)
@@ -710,6 +716,7 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
             },
         },
     )
+    export_city_explore(city_id, tmp_dir)
     export_city_news(city_id, tmp_dir)
     commit_city_dir(city_id, tmp_dir)
     print(
@@ -1011,6 +1018,7 @@ def build_betim(force: bool = False):
             },
         },
     )
+    export_city_explore(city_id, tmp_dir)
     export_city_news(city_id, tmp_dir)
     commit_city_dir(city_id, tmp_dir)
     print(
@@ -1234,6 +1242,7 @@ def build_montesclaros(force: bool = False):
             },
         },
     )
+    export_city_explore(city_id, tmp_dir)
     export_city_news(city_id, tmp_dir)
     commit_city_dir(city_id, tmp_dir)
     print(

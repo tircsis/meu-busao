@@ -132,6 +132,9 @@
   }
 
   function getApiBase(isStaticMode) {
+    const host = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
+    const isLocalHost = host === "127.0.0.1" || host === "localhost";
+    if (!isStaticMode && isLocalHost) return { mode: "local_server", base: "./api/v2" };
     const cfg = window.MEUBUSAO_V2_CONFIG || {};
     const remote = String(cfg.apiBaseUrl || "").trim().replace(/\/+$/, "");
     if (remote) return { mode: "cloud", base: `${remote}/v2` };
@@ -538,9 +541,10 @@
     }
 
     // 3. Atualização manual (forceRefresh) ou servidor local ou fallback do CDN -> chama Worker / servidor
-    if (api.base && cid === "bh") {
+    if (api.base) {
       try {
-        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cid)}`, {
+        const forceParam = forceRefresh ? "&force=1" : "";
+        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cid)}${forceParam}`, {
           cache: forceRefresh ? "no-store" : "default",
         });
         if (res.ok) {

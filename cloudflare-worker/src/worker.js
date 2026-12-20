@@ -489,84 +489,256 @@ async function handleVoteReport(env, request, url, ctx, reportId, voteType) {
    2. NOTÍCIAS OFICIAIS (Edge Cache 15 min + Fallback CDN estático)
    ============================================================================ */
 
+async function fetchNtcPortalNews(baseUrl, path, sourceLabel, idPrefix, filterTransport) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; MeuBusao/2.1)" },
+    signal: AbortSignal.timeout(5000),
+    cf: { cacheTtl: 900, cacheEverything: true },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const htmlText = await res.text();
+  const items = [];
+  const seen = new Set();
+  const blockRe = /<a[^>]+href="(\/portal\/noticias\/0\/3\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const kwRe = /(onibus|ônibus|transporte|trânsito|transito|mobilidade|passe|tarifa|interdi|desvio|semáforo|semaforo|viári|viari|linha|ecos|transcon)/i;
+  const strip = (s) => String(s || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+
+  let m;
+  while ((m = blockRe.exec(htmlText)) !== null) {
+    const rel = m[1];
+    if (seen.has(rel)) continue;
+    const inner = m[2];
+    const tm = inner.match(/class="ntc_titulo_noticia[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    if (!tm) continue;
+    const title = strip(tm[1]);
+    if (title.length < 12 || title.length > 220) continue;
+    const dm = inner.match(/class="ntc_descricao_noticia[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    const cm = inner.match(/class="ntc_categoria_noticia[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    const dtm = inner.match(/class="ntc_data_noticia[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    const summaryRaw = dm ? strip(dm[1]) : "";
+    const catRaw = cm ? strip(cm[1]) : "";
+    if (filterTransport && !kwRe.test(`${catRaw} ${title} ${summaryRaw}`)) continue;
+    seen.add(rel);
+    const summary = summaryRaw.length > 235 ? `${summaryRaw.slice(0, 232)}...` : summaryRaw;
+    items.push({
+      id: `${idPrefix}-${rel.replace(/[^a-z0-9]/gi, "-").slice(-36)}`,
+      title,
+      summary: summary || `Comunicado oficial publicado em ${sourceLabel}.`,
+      published_label: dtm ? strip(dtm[1]) : sourceLabel,
+      source: sourceLabel,
+      url: `${baseUrl}${rel}`,
+      urgent: URGENT_RE.test(`${title} ${summary}`),
+      category: URGENT_RE.test(`${title} ${summary}`) ? "Alerta / Operação" : catRaw || "Comunicado Oficial",
+    });
+    if (items.length >= 12) break;
+  }
+  return items;
+}
+
+async function fetchGoogleRssNews(query, sourceLabel, idPrefix, requiredRe, stripSuffixes = []) {
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
+  const res = await fetch(rssUrl, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; MeuBusao/2.1)" },
+    signal: AbortSignal.timeout(5000),
+    cf: { cacheTtl: 900, cacheEverything: true },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const xmlText = await res.text();
+  const items = [];
+  const seen = new Set();
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  const tagVal = (chunk, tag) => {
+    const mm = chunk.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
+    return mm ? mm[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim() : "";
+  };
+  let m;
+  while ((m = itemRe.exec(xmlText)) !== null) {
+    let title = tagVal(m[1], "title");
+    const link = tagVal(m[1], "link");
+    const pubRaw = tagVal(m[1], "pubDate");
+    if (!title || !link) continue;
+    for (const suf of stripSuffixes) {
+      if (title.toLowerCase().endsWith(suf.toLowerCase())) {
+        title = title.slice(0, -suf.length).replace(/[\s\-|]+$/, "");
+      }
+    }
+    if (requiredRe && !requiredRe.test(title)) continue;
+    if (/(licita|pregão|pregao|vacina|creche|rabec|ipva|resíduo|residuo)/i.test(title)) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    let pubLabel = sourceLabel;
+    if (pubRaw) {
+      const dt = new Date(pubRaw);
+      if (!Number.isNaN(dt.getTime())) {
+        if (dt.getUTCFullYear() < 2025) continue;
+        const dd = String(dt.getUTCDate()).padStart(2, "0");
+        const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
+        pubLabel = `${dd}/${mo}/${dt.getUTCFullYear()}`;
+      }
+    }
+    seen.add(key);
+    items.push({
+      id: `${idPrefix}-${items.length + 1}`,
+      title,
+      summary: `Notícia oficial indexada de ${sourceLabel}.`,
+      published_label: pubLabel,
+      source: sourceLabel,
+      url: link,
+      urgent: URGENT_RE.test(title),
+      category: URGENT_RE.test(title) ? "Alerta / Operação" : "Comunicado Oficial",
+    });
+    if (items.length >= 12) break;
+  }
+  return items;
+}
+
+const WORKER_NEWS_SOURCES = {
+  bh: { name: "PBH / SUMOB / BHTrans", url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito", mirror: "https://meubusao.app/data/news_bh.json" },
+  rmbh: { name: "SEINFRA / DER-MG (RMBH)", url: "https://www.der.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/rmbh/news_rmbh.json" },
+  contagem: { name: "TransCon / Prefeitura de Contagem", url: "https://www.transcon.contagem.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/contagem/news_contagem.json" },
+  juizdefora: { name: "SMU / Prefeitura de Juiz de Fora", url: "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html", mirror: "https://meubusao.app/data/cities/juizdefora/news_juizdefora.json" },
+  betim: { name: "ECOS / Prefeitura de Betim", url: "https://www.betim.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/betim/news_betim.json" },
+  montesclaros: { name: "MCTrans / MocBus", url: "https://portal.montesclaros.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/montesclaros/news_montesclaros.json" },
+};
+
 async function handleGetOfficialNews(url, ctx) {
   const cityId = (url.searchParams.get("city") || "bh").toLowerCase();
-  if (cityId !== "bh") {
+  const force = url.searchParams.get("force") === "1";
+  const meta = WORKER_NEWS_SOURCES[cityId];
+  if (!meta) {
     return jsonResp({ city_id: cityId, items: [], live: false });
   }
 
   const newsMemKey = `news:${cityId}`;
-  const memHit = memCacheGet(newsMemKey);
-  if (memHit) {
-    return jsonResp(memHit, 200, {
-      "Cache-Control": "public, max-age=600, s-maxage=900",
-      "X-Edge-Cache": "HIT",
-    });
+  if (!force) {
+    const memHit = memCacheGet(newsMemKey);
+    if (memHit) {
+      return jsonResp(memHit, 200, {
+        "Cache-Control": "public, max-age=600, s-maxage=900",
+        "X-Edge-Cache": "HIT",
+      });
+    }
   }
 
   const cache = caches.default;
   const cacheKey = makeEdgeCacheKey(url.origin, `/v2/news?city=${encodeURIComponent(cityId)}`);
-  try {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      const hit = new Response(cached.body, cached);
-      hit.headers.set("X-Edge-Cache", "HIT");
-      return hit;
+  if (!force) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const hit = new Response(cached.body, cached);
+        hit.headers.set("X-Edge-Cache", "HIT");
+        return hit;
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
 
-  const sourceUrl = "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito";
-  const mirrorUrl = "https://tircsis.github.io/meu-busao/data/news_bh.json";
   let payload = null;
-
   try {
-    const res = await fetch(sourceUrl, {
-      headers: { "User-Agent": "MeuBusaoBH/2.0" },
-      signal: AbortSignal.timeout(4500),
-      cf: { cacheTtl: 900, cacheEverything: true },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const pageHtml = await res.text();
-    const items = [];
-    const seen = new Set();
-    const linkRe = /<a[^>]+href="(\/noticias\/[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    const dateRe = /(\d{2}\/\d{2}\/\d{4})\s*(?:\||às|-)?\s*(\d{2}:\d{2})?/;
-
-    let m;
-    while ((m = linkRe.exec(pageHtml)) !== null) {
-      const rel = m[1];
-      if (rel === "/noticias/transporte-e-transito" || rel === "/noticias/todas") continue;
-      const title = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      if (title.length < 22 || title.length > 220) continue;
-      const fullUrl = `https://prefeitura.pbh.gov.br${rel}`;
-      if (seen.has(fullUrl)) continue;
-      seen.add(fullUrl);
-
-      const ctxHtml = pageHtml.slice(Math.max(0, m.index - 300), Math.min(pageHtml.length, m.index + 500));
-      const dm = dateRe.exec(ctxHtml.replace(/<[^>]+>/g, " "));
-      const pubLabel = dm ? `${dm[1]} • ${dm[2] || "08:00"}` : "Portal PBH";
-
-      items.push({
-        id: rel.split("/").pop().slice(0, 48),
-        title,
-        summary: "Comunicado oficial publicado pela Prefeitura de Belo Horizonte (Transporte e Trânsito).",
-        published_label: pubLabel,
-        source: "PBH / SUMOB / BHTrans",
-        url: fullUrl,
-        urgent: URGENT_RE.test(title),
-        category: URGENT_RE.test(title) ? "Alerta / Operação" : "Comunicado Oficial",
+    let items = [];
+    if (cityId === "bh") {
+      const res = await fetch(meta.url, {
+        headers: { "User-Agent": "MeuBusaoBH/2.1" },
+        signal: AbortSignal.timeout(4500),
+        cf: { cacheTtl: 900, cacheEverything: true },
       });
-      if (items.length >= 15) break;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const pageHtml = await res.text();
+      const seen = new Set();
+      const linkRe = /<a[^>]+href="(\/noticias\/[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+      const dateRe = /(\d{2}\/\d{2}\/\d{4})\s*(?:\||às|-)?\s*(\d{2}:\d{2})?/;
+      let m;
+      while ((m = linkRe.exec(pageHtml)) !== null) {
+        const rel = m[1];
+        if (rel === "/noticias/transporte-e-transito" || rel === "/noticias/todas") continue;
+        const title = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (title.length < 22 || title.length > 220) continue;
+        const fullUrl = `https://prefeitura.pbh.gov.br${rel}`;
+        if (seen.has(fullUrl)) continue;
+        seen.add(fullUrl);
+        const ctxHtml = pageHtml.slice(Math.max(0, m.index - 300), Math.min(pageHtml.length, m.index + 500));
+        const dm = dateRe.exec(ctxHtml.replace(/<[^>]+>/g, " "));
+        const pubLabel = dm ? `${dm[1]} • ${dm[2] || "08:00"}` : "Portal PBH";
+        items.push({
+          id: rel.split("/").pop().slice(0, 48),
+          title,
+          summary: "Comunicado oficial publicado pela Prefeitura de Belo Horizonte (Transporte e Trânsito).",
+          published_label: pubLabel,
+          source: meta.name,
+          url: fullUrl,
+          urgent: URGENT_RE.test(title),
+          category: URGENT_RE.test(title) ? "Alerta / Operação" : "Comunicado Oficial",
+        });
+        if (items.length >= 15) break;
+      }
+    } else if (cityId === "contagem") {
+      items = await fetchNtcPortalNews("https://www.transcon.contagem.mg.gov.br", "/portal/noticias", "TransCon / Contagem", "ctg", false);
+    } else if (cityId === "betim") {
+      items = await fetchNtcPortalNews("https://www.betim.mg.gov.br", "/portal/noticias", "ECOS / Pref. de Betim", "btm", true);
+    } else if (cityId === "rmbh") {
+      const res = await fetch(meta.url, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MeuBusao/2.1)" },
+        signal: AbortSignal.timeout(4500),
+        cf: { cacheTtl: 900, cacheEverything: true },
+      });
+      if (res.ok) {
+        const htmlText = await res.text();
+        const linkRe = /<a[^>]+href="(\/noticias\/\d+-[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        const dateRe = /(\d{2}\/\d{2}\/\d{4})/;
+        const seen = new Set();
+        let m;
+        while ((m = linkRe.exec(htmlText)) !== null) {
+          const rel = m[1];
+          if (seen.has(rel)) continue;
+          let title = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          if (title.length < 18) {
+            const ctxSlice = htmlText.slice(m.index + m[0].length, m.index + m[0].length + 450);
+            const hm = ctxSlice.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i);
+            if (hm) title = hm[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          }
+          if (title.length < 18 || title.length > 220) continue;
+          seen.add(rel);
+          const ctxTxt = htmlText.slice(Math.max(0, m.index - 200), Math.min(htmlText.length, m.index + 500)).replace(/<[^>]+>/g, " ");
+          const dm = dateRe.exec(ctxTxt);
+          items.push({
+            id: `rmbh-der-${rel.split("/").pop().slice(0, 36)}`,
+            title,
+            summary: "Comunicado oficial publicado no portal do DER-MG (infraestrutura e transporte estadual).",
+            published_label: dm ? dm[1] : "DER-MG",
+            source: "DER-MG / SEINFRA",
+            url: `https://www.der.mg.gov.br${rel}`,
+            urgent: URGENT_RE.test(title),
+            category: URGENT_RE.test(title) ? "Alerta / Operação" : "Comunicado Oficial",
+          });
+          if (items.length >= 10) break;
+        }
+      }
+    } else if (cityId === "juizdefora") {
+      items = await fetchGoogleRssNews(
+        "site:pjf.mg.gov.br (onibus OR transporte OR transito OR SMU OR tarifa OR mobilidade)",
+        "SMU / Pref. Juiz de Fora",
+        "jf",
+        /(ônibus|onibus|transporte|trânsito|transito|smu|tarifa|mobilidade|interdi|desvio|linha)/i,
+        [" - Prefeitura de Juiz de Fora (PJF)", " - Prefeitura de Juiz de Fora"]
+      );
+    } else if (cityId === "montesclaros") {
+      items = await fetchGoogleRssNews(
+        "(site:montesclaros.mg.gov.br OR site:mctransonline.com.br) (onibus OR transporte OR transito OR MCTrans OR mobilidade)",
+        "MCTrans / Pref. Montes Claros",
+        "moc",
+        /(ônibus|onibus|transporte|trânsito|transito|mctrans|mocbus|mobilidade|avenida|ponte|viário|viario)/i,
+        [" - Prefeitura Montes Claros"]
+      );
     }
 
     if (items.length > 0) {
       const ordered = [...items.filter((i) => i.urgent), ...items.filter((i) => !i.urgent)];
       payload = {
-        city_id: "bh",
-        source_name: "PBH / SUMOB / BHTrans",
-        source_url: sourceUrl,
+        city_id: cityId,
+        source_name: meta.name,
+        source_url: meta.url,
         live: true,
         fetched_at: new Date().toISOString(),
         urgent_count: ordered.filter((i) => i.urgent).length,
@@ -579,8 +751,8 @@ async function handleGetOfficialNews(url, ctx) {
 
   if (!payload) {
     try {
-      const mirrorRes = await fetch(mirrorUrl, {
-        headers: { "User-Agent": "MeuBusaoBH/2.0" },
+      const mirrorRes = await fetch(meta.mirror, {
+        headers: { "User-Agent": "MeuBusao/2.1" },
         signal: AbortSignal.timeout(4000),
         cf: { cacheTtl: 900, cacheEverything: true },
       });
@@ -593,7 +765,7 @@ async function handleGetOfficialNews(url, ctx) {
   }
 
   if (!payload) {
-    return jsonResp({ city_id: "bh", live: false, items: [] }, 200);
+    return jsonResp({ city_id: cityId, source_name: meta.name, source_url: meta.url, live: false, items: [] }, 200);
   }
 
   memCacheSet(newsMemKey, payload, 900);

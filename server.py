@@ -244,7 +244,7 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/explore":
-            self.handle_explore()
+            self.handle_explore(qs)
             return
 
         if path == "/api/stops-index":
@@ -554,24 +554,46 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             }
         )
 
-    def handle_explore(self):
+    def handle_explore(self, qs=None):
         global _explore_cache
-        if _explore_cache is None:
-            from explore_bh_data import enrich_explore_places
-            conn = get_db()
-            try:
-                places = enrich_explore_places(conn)
-            finally:
-                conn.close()
-            _explore_cache = {
-                "count": len(places),
-                "tourism_count": sum(1 for p in places if p["type"] == "turismo"),
-                "bars_count": sum(1 for p in places if p["type"] == "bar"),
-                "restaurants_count": sum(1 for p in places if p["type"] == "restaurante"),
-                "food_count": sum(1 for p in places if p["type"] in ("bar", "restaurante")),
-                "places": places,
-            }
-        self.send_json(_explore_cache)
+        if not isinstance(_explore_cache, dict):
+            _explore_cache = {}
+        qs = qs or {}
+        city_id = (qs.get("city", ["bh"])[0] or "bh").strip().lower()
+        if city_id not in _explore_cache:
+            if city_id == "bh":
+                from explore_bh_data import enrich_explore_places
+                conn = get_db()
+                try:
+                    places = enrich_explore_places(conn)
+                finally:
+                    conn.close()
+                regions = []
+                for p in places:
+                    reg = p.get("region")
+                    if reg and reg not in regions:
+                        regions.append(reg)
+                _explore_cache["bh"] = {
+                    "city_id": "bh",
+                    "city_name": "Belo Horizonte",
+                    "count": len(places),
+                    "tourism_count": sum(1 for p in places if p["type"] == "turismo"),
+                    "bars_count": sum(1 for p in places if p["type"] == "bar"),
+                    "restaurants_count": sum(1 for p in places if p["type"] == "restaurante"),
+                    "food_count": sum(1 for p in places if p["type"] in ("bar", "restaurante")),
+                    "regions": regions,
+                    "places": places,
+                }
+            else:
+                safe_cid = re.sub(r"[^a-z0-9_-]", "", city_id)
+                explore_path = os.path.join(BASE_DIR, "dist", "data", "cities", safe_cid, f"explore_{safe_cid}.json")
+                if os.path.isfile(explore_path):
+                    with open(explore_path, "r", encoding="utf-8") as f:
+                        _explore_cache[city_id] = json.load(f)
+                else:
+                    from explore_cities_mg import build_city_explore_payload
+                    _explore_cache[city_id] = build_city_explore_payload(safe_cid)
+        self.send_json(_explore_cache[city_id])
 
     def handle_stops_index(self):
         global _stops_index_cache
@@ -647,19 +669,22 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             return {}
 
     def handle_v2_cities(self):
-        global _cities_cache
-        if _cities_cache is None:
-            reg_path = os.path.join(BASE_DIR, "cities", "registry.json")
+        global _cities_cache, _cities_cache_mtime
+        reg_path = os.path.join(BASE_DIR, "cities", "registry.json")
+        mtime = os.path.getmtime(reg_path)
+        if _cities_cache is None or mtime != _cities_cache_mtime:
             with open(reg_path, "r", encoding="utf-8") as f:
                 _cities_cache = json.load(f)
+            _cities_cache_mtime = mtime
         self.send_json(_cities_cache)
 
     def handle_v2_news(self, qs):
         global _news_cache
         city_id = (qs.get("city", ["bh"])[0] or "bh").strip().lower()
+        force = (qs.get("force", ["0"])[0] or "0").strip() == "1"
         now = time.time()
         cached = _news_cache.get(city_id)
-        if cached and (now - cached[0]) < 900:
+        if not force and cached and (now - cached[0]) < 900:
             self.send_json(cached[1])
             return
         from fetch_official_news import fetch_official_news
@@ -926,9 +951,10 @@ def ensure_v2_reports_tables(conn):
         conn.commit()
 
 
-_explore_cache = None
+_explore_cache = {}
 _stops_index_cache = None
 _cities_cache = None
+_cities_cache_mtime = 0
 _news_cache = {}
 
 

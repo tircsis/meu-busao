@@ -319,10 +319,13 @@
     // v1.5.0 — Perto de Mim
     nearbyMetroToggleWrap: $("nearby-metro-toggle-wrap"),
     nearbyIncludeMetro: $("nearby-include-metro"),
+    nearbyPresetRow: $("nearby-preset-row"),
     btnNearbyLocate: $("btn-nearby-locate"),
     nearbyResults: $("nearby-results"),
 
-    // v1.5.0 — Explore BH
+    // v1.5.0 — Explore (Multi-Cidades)
+    exploreTitle: $("explore-title"),
+    exploreIntroSub: $("explore-intro-sub"),
     exploreSearchInput: $("explore-search-input"),
     exploreCountAll: $("explore-count-all"),
     exploreCountTurismo: $("explore-count-turismo"),
@@ -332,6 +335,8 @@
     exploreList: $("explore-list"),
 
     // v2.0 — Notícias Oficiais, Modal de Reportes e Modal Multi-Cidades
+    newsTitle: $("news-title"),
+    newsIntroSub: $("news-intro-sub"),
     newsSourceLabel: $("news-source-label"),
     btnRefreshNews: $("btn-refresh-news"),
     btnOpenNewsPortal: $("btn-open-news-portal"),
@@ -674,25 +679,129 @@
     }
   }
 
+  function populateExploreRegions(data) {
+    if (!el.exploreRegionSelect) return;
+    const city = getActiveCityObj();
+    const places = (data && data.places) || [];
+    const regions = Array.isArray(data && data.regions) && data.regions.length
+      ? data.regions
+      : Array.from(new Set(places.map((p) => p.region).filter(Boolean)));
+    const prev = state.exploreFilter.region || "all";
+    const opts = [`<option value="all">Todas as regiões (${escapeHtml(city.name)})</option>`].concat(
+      regions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)
+    );
+    el.exploreRegionSelect.innerHTML = opts.join("");
+    if (prev !== "all" && regions.includes(prev)) {
+      el.exploreRegionSelect.value = prev;
+    } else {
+      state.exploreFilter.region = "all";
+      el.exploreRegionSelect.value = "all";
+    }
+  }
+
+  const BH_QUICK_DESTS = [
+    { id: "tur-praca-liberdade", label: "Praça da Liberdade" },
+    { id: "tur-mercado-central", label: "Mercado Central" },
+    { id: "tur-igreja-pampulha", label: "Igrejinha Pampulha" },
+    { id: "tur-praca-savassi", label: "Savassi" },
+    { id: "tur-mineirao", label: "Mineirão" },
+    { id: "tur-mercado-novo", label: "Mercado Novo" },
+  ];
+
+  const BH_NEARBY_PRESETS = [
+    { lat: -19.9191, lon: -43.9386, label: "Praça Sete (Centro)", short: "Praça Sete" },
+    { lat: -19.93975, lon: -43.93452, label: "Praça da Savassi", short: "Savassi" },
+    { lat: -19.85842, lon: -43.97901, label: "Lagoa da Pampulha", short: "Pampulha" },
+    { lat: -19.97429, lon: -44.02171, label: "Estação Barreiro", short: "Barreiro" },
+  ];
+
+  function updateCityQuickDestinations(data) {
+    const city = getActiveCityObj();
+    const isBH = city.id === "bh";
+    const places = (data && data.places) || [];
+
+    if (el.routeQuickDests) {
+      const chips = isBH
+        ? BH_QUICK_DESTS
+        : places
+            .filter((p) => p.type === "turismo")
+            .slice(0, 6)
+            .map((p) => ({
+              id: p.id,
+              label: String(p.name || "").split("(")[0].trim().slice(0, 26),
+            }));
+      if (chips.length) {
+        el.routeQuickDests.innerHTML =
+          `<span class="quick-dest-label">Destinos populares:</span>` +
+          chips
+            .map(
+              (c) =>
+                `<button class="quick-dest-chip" type="button" data-quick-dest="${escapeHtml(c.id)}">${escapeHtml(c.label)}</button>`
+            )
+            .join("");
+      }
+    }
+
+    if (el.nearbyPresetRow && city.has_stops_index !== false) {
+      const presets = isBH
+        ? BH_NEARBY_PRESETS
+        : places
+            .filter((p) => p.type === "turismo" && p.lat && p.lon)
+            .slice(0, 4)
+            .map((p) => ({
+              lat: p.lat,
+              lon: p.lon,
+              label: p.name,
+              short: String(p.name || "").split("(")[0].trim().slice(0, 22),
+            }));
+      if (presets.length) {
+        const heading = isBH
+          ? "Ou simule um ponto de BH:"
+          : `Ou simule um ponto em ${escapeHtml(city.name)}:`;
+        el.nearbyPresetRow.innerHTML =
+          `<span class="quick-dest-label">${heading}</span>` +
+          presets
+            .map(
+              (pr) =>
+                `<button class="quick-dest-chip" type="button" data-nearby-preset="${pr.lat},${pr.lon},${escapeHtml(pr.label)}">${escapeHtml(pr.short)}</button>`
+            )
+            .join("");
+      }
+    }
+  }
+
   async function loadExploreData() {
-    if (state.exploreData) return state.exploreData;
+    const cid = String(state.cityId || "bh").toLowerCase();
+    if (state.exploreData && state.exploreData._cityId === cid) return state.exploreData;
     const isStatic = await detectDataMode();
-    const data = isStatic ? await fetchStaticJSON("explore_bh.json") : await (await fetch("./api/explore")).json();
+    let data = null;
+    if (isStatic) {
+      const relPath = cid === "bh" ? "explore_bh.json" : cityDataPath(`explore_${cid}.json`);
+      data = await fetchStaticJSON(relPath);
+    } else {
+      try {
+        const res = await fetch(`./api/explore?city=${encodeURIComponent(cid)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      } catch {
+        const relPath = cid === "bh" ? "explore_bh.json" : cityDataPath(`explore_${cid}.json`);
+        data = await fetchStaticJSON(relPath);
+      }
+    }
+    if (!data) return null;
+    data._cityId = cid;
     state.exploreData = data;
-    if (el.exploreCountAll && data && data.count) {
-      el.exploreCountAll.textContent = String(data.count);
-    }
-    if (el.exploreCountTurismo && data && data.tourism_count) {
-      el.exploreCountTurismo.textContent = String(data.tourism_count);
-    }
-    if (el.exploreCountBars && data) {
-      const barsN = data.bars_count || (data.places || []).filter((p) => p.type === "bar").length;
-      el.exploreCountBars.textContent = String(barsN);
-    }
-    if (el.exploreCountRestaurants && data) {
-      const restN = data.restaurants_count || (data.places || []).filter((p) => p.type === "restaurante").length;
-      el.exploreCountRestaurants.textContent = String(restN);
-    }
+    const places = data.places || [];
+    const totalN = typeof data.count === "number" ? data.count : places.length;
+    const turN = typeof data.tourism_count === "number" ? data.tourism_count : places.filter((p) => p.type === "turismo").length;
+    const barsN = typeof data.bars_count === "number" ? data.bars_count : places.filter((p) => p.type === "bar").length;
+    const restN = typeof data.restaurants_count === "number" ? data.restaurants_count : places.filter((p) => p.type === "restaurante").length;
+    if (el.exploreCountAll) el.exploreCountAll.textContent = String(totalN);
+    if (el.exploreCountTurismo) el.exploreCountTurismo.textContent = String(turN);
+    if (el.exploreCountBars) el.exploreCountBars.textContent = String(barsN);
+    if (el.exploreCountRestaurants) el.exploreCountRestaurants.textContent = String(restN);
+    populateExploreRegions(data);
+    updateCityQuickDestinations(data);
     return data;
   }
 
@@ -845,13 +954,20 @@
       el.viewExplore.classList.remove("hidden");
       updateAppModeNavUI("explore");
       window.scrollTo({ top: 0, behavior: "instant" });
-      if (!state.exploreData && el.exploreList) {
-        el.exploreList.innerHTML = `<div class="loading-box">Carregando pontos turísticos, bares e restaurantes de BH...</div>`;
+      const city = getActiveCityObj();
+      if ((!state.exploreData || state.exploreData._cityId !== city.id) && el.exploreList) {
+        el.exploreList.innerHTML = `<div class="loading-box">Carregando pontos turísticos, bares e restaurantes de ${escapeHtml(city.name)}...</div>`;
       }
       if (previousView !== "explore") {
         triggerNativeInterstitial("explore");
       }
       await loadExploreData().catch(() => null);
+      if (!state.exploreData || state.exploreData._cityId !== city.id) {
+        if (el.exploreList) {
+          el.exploreList.innerHTML = `<div class="empty-state">Não foi possível carregar os pontos turísticos, bares e restaurantes de ${escapeHtml(city.name)} agora. Verifique sua conexão e tente novamente.</div>`;
+        }
+        return;
+      }
       renderExploreList();
       return;
     }
@@ -4536,16 +4652,46 @@
     const remaining = filtered.length - visible.length;
     const summaryBar = `<div class="route-section-title" style="margin-top:0;">Mostrando ${visible.length} de ${filtered.length} ${filtered.length === 1 ? "local" : "locais"}</div>`;
 
+    const city = getActiveCityObj();
+    const isMetroCity = city.id === "rmbh";
+    const hasStopsIdx = city.has_stops_index !== false;
+
     const cardsHtml = visible
       .map((p) => {
-        const linesHtml = (p.nearby_lines || [])
+        const nearbyLines = p.nearby_lines || [];
+        const linesHtml = nearbyLines
           .slice(0, 8)
           .map((l) => {
-            const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
-            return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}" data-open-line-dir="${escapeHtml(l.direction_key || "")}" title="${escapeHtml(l.long_name)} — descer em ${escapeHtml(l.stop_name)} (${l.dist_m}m)">🚌 ${escapeHtml(l.short_name)} <span style="opacity:0.7;font-weight:600;">(${l.dist_m}m)</span></button>`;
+            const isStreetMatch = l.match_type === "street" || Number(l.dist_m || 0) === 0;
+            const cls = isMetroCity || l.is_metropolitano
+              ? "is-metro"
+              : l.is_suplementar
+                ? "is-sup"
+                : l.color === "BED000"
+                  ? "is-move"
+                  : "";
+            const distTag = isStreetMatch
+              ? ""
+              : ` <span style="opacity:0.7;font-weight:600;">(${l.dist_m}m)</span>`;
+            const titleText = isStreetMatch
+              ? `${l.long_name} — passa por ${l.stop_name}`
+              : `${l.long_name} — descer em ${l.stop_name} (${l.dist_m}m)`;
+            return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}" data-open-line-dir="${escapeHtml(l.direction_key || "")}" title="${escapeHtml(titleText)}">🚌 ${escapeHtml(l.short_name)}${distTag}</button>`;
           })
           .join("");
+        const linesSectionHtml = nearbyLines.length
+          ? `<div class="explore-lines-title">${hasStopsIdx ? "Linhas que passam pertinho (toque para ver horários):" : "Linhas que atendem a região / via (toque para ver horários):"}</div>
+             <div class="nearby-line-chips">${linesHtml}</div>`
+          : `<div class="explore-lines-title" style="opacity:0.75;">Consulte a rota no mapa para ver as linhas de acesso.</div>`;
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+        const transitDirUrl = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=transit`;
+        const routeBtnHtml = hasStopsIdx
+          ? `<button class="btn-explore-route" type="button" data-explore-go="${escapeHtml(p.id)}">
+               🧭 Como chegar da minha localização
+             </button>`
+          : `<a class="btn-explore-route" style="text-align:center;text-decoration:none;" href="${transitDirUrl}" target="_blank" rel="noopener noreferrer">
+               🧭 Traçar rota de ônibus (Maps) ↗
+             </a>`;
         return `
           <article class="explore-card">
             <div class="explore-card-top">
@@ -4558,12 +4704,9 @@
               <strong>Destaque:</strong> ${escapeHtml(p.specialty)}<br/>
               <strong>Horário:</strong> ${escapeHtml(p.hours)} • ${escapeHtml(p.address)}
             </div>
-            <div class="explore-lines-title">Linhas que passam pertinho (toque para ver horários):</div>
-            <div class="nearby-line-chips">${linesHtml}</div>
+            ${linesSectionHtml}
             <div class="explore-actions">
-              <button class="btn-explore-route" type="button" data-explore-go="${escapeHtml(p.id)}">
-                🧭 Como chegar da minha localização
-              </button>
+              ${routeBtnHtml}
               <a class="btn-route-gmaps" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">Mapa ↗</a>
             </div>
           </article>
@@ -4734,8 +4877,10 @@
       });
     });
 
-    document.querySelectorAll("[data-nearby-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+    if (el.nearbyPresetRow) {
+      el.nearbyPresetRow.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-nearby-preset]");
+        if (!btn) return;
         const parts = String(btn.dataset.nearbyPreset || "").split(",");
         if (parts.length < 3) return;
         const lat = parseFloat(parts[0]);
@@ -4743,7 +4888,7 @@
         const label = parts.slice(2).join(",");
         renderNearbyResults(lat, lon, label);
       });
-    });
+    }
 
     if (el.nearbyResults) {
       el.nearbyResults.addEventListener("click", (e) => {
@@ -4891,6 +5036,34 @@
       el.btnOfficialOmbudsman.href = city.ombudsman_url || "https://prefeitura.pbh.gov.br/ouvidoria";
       el.btnOfficialOmbudsman.textContent = `${city.ombudsman_label || "Ouvidoria"} ↗`;
     }
+    if (el.exploreTitle) {
+      el.exploreTitle.textContent = isBH
+        ? "🗺️ Explore BH de Ônibus"
+        : `🗺️ Explore ${city.name} de Ônibus`;
+    }
+    if (el.exploreIntroSub) {
+      el.exploreIntroSub.textContent = isBH
+        ? "Pontos turísticos e mais de 320 bares e restaurantes conhecidos de Belo Horizonte com as linhas exatas para chegar de ônibus."
+        : city.has_stops_index !== false
+          ? `Pontos turísticos, bares e restaurantes de ${city.name} com as linhas mais próximas (${city.agency}) para chegar de ônibus.`
+          : `Pontos turísticos, bares e restaurantes de ${city.name} com as linhas da região (${city.agency}) e rota direta no mapa.`;
+    }
+    if (el.exploreSearchInput) {
+      el.exploreSearchInput.placeholder = isBH
+        ? "Buscar bar, restaurante, bairro ou ponto turístico..."
+        : `Buscar bar, restaurante, bairro ou ponto turístico em ${city.name}...`;
+    }
+    if (el.routeDestInput) {
+      el.routeDestInput.placeholder = isBH
+        ? "Digite rua, bairro, bar ou ponto turístico de BH..."
+        : `Digite rua, bairro, bar ou ponto turístico em ${city.name}...`;
+    }
+    if (el.newsTitle) {
+      el.newsTitle.textContent = `📰 Notícias Oficiais — ${city.agency || city.name}`;
+    }
+    if (el.newsIntroSub) {
+      el.newsIntroSub.textContent = `Comunicados oficiais (${city.news_source_name || city.agency}) sobre desvios, alterações de horários, tarifas e operação em ${city.name}.`;
+    }
     if (el.newsSourceLabel) {
       el.newsSourceLabel.textContent = `Fonte: ${city.news_source_name || city.agency}`;
     }
@@ -4978,6 +5151,18 @@
     state.mergedStopsIndex = null;
     state.stopsCatalog = null;
     state.exploreData = null;
+    state.exploreFilter = { query: "", type: "all", region: "all", limit: EXPLORE_PAGE_SIZE };
+    if (el.exploreSearchInput) el.exploreSearchInput.value = "";
+    if (el.exploreCountAll) el.exploreCountAll.textContent = "—";
+    if (el.exploreCountTurismo) el.exploreCountTurismo.textContent = "—";
+    if (el.exploreCountBars) el.exploreCountBars.textContent = "—";
+    if (el.exploreCountRestaurants) el.exploreCountRestaurants.textContent = "—";
+    if (el.exploreRegionSelect) {
+      el.exploreRegionSelect.innerHTML = `<option value="all">Todas as regiões (${escapeHtml(cityObj.name)})</option>`;
+      el.exploreRegionSelect.value = "all";
+    }
+    document.querySelectorAll("[data-explore-type]").forEach((b) => b.classList.toggle("active", b.dataset.exploreType === "all"));
+    if (el.exploreList) el.exploreList.innerHTML = "";
     state.newsData = null;
     state.urgentNewsDismissed = false;
     state.lineReports = null;
@@ -4985,6 +5170,7 @@
     state._initialStatus = null;
     state.routeOrigin = null;
     state.routeDest = null;
+    state.nearbyCoords = null;
     state.searchQuery = "";
     if (el.searchInput) el.searchInput.value = "";
     loadCityScopedUserState(cityObj.id);
@@ -5031,12 +5217,19 @@
   async function loadAndRenderNews(forceRefresh = false) {
     const v2 = window.MEUBUSAO_V2;
     if (!v2) return;
+    const city = getActiveCityObj();
     if (el.newsList && (!state.newsData || forceRefresh)) {
-      el.newsList.innerHTML = `<div class="loading-box">Buscando comunicados oficiais de transporte...</div>`;
+      el.newsList.innerHTML = `<div class="loading-box">Buscando comunicados oficiais de ${escapeHtml(city.name)}...</div>`;
     }
     if (!state.newsData || forceRefresh) {
       const isStatic = await detectDataMode();
       state.newsData = await v2.loadOfficialNews(state.cityId, isStatic, fetchStaticJSON, forceRefresh);
+    }
+    if (state.newsData && state.newsData.source_name && el.newsSourceLabel) {
+      el.newsSourceLabel.textContent = `Fonte: ${state.newsData.source_name}`;
+    }
+    if (state.newsData && state.newsData.source_url && el.btnOpenNewsPortal) {
+      el.btnOpenNewsPortal.href = state.newsData.source_url;
     }
     renderUrgentNewsBanner();
 

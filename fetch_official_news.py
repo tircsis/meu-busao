@@ -7,13 +7,25 @@ alterações de horários). Usa apenas biblioteca padrão Python (zero dependên
 """
 
 import datetime
+import email.utils
 import html
 import json
 import os
 import re
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 PBH_NEWS_URL = "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito"
+DEFAULT_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+BRT_TZ = datetime.timezone(datetime.timedelta(hours=-3))
+PT_MONTHS = {
+    "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+    "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12,
+}
 
 URGENT_KEYWORDS = (
     "greve",
@@ -202,10 +214,381 @@ def scrape_pbh_transit_news(timeout: int = 8):
     return items
 
 
+def _fetch_html(url: str, timeout: int = 8) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": DEFAULT_UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9",
+            "Accept-Language": "pt-BR,pt;q=0.9",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _norm_kw_text(text: str) -> str:
+    low = (text or "").lower()
+    for a, b in (
+        ("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"),
+        ("é", "e"), ("ê", "e"), ("í", "i"),
+        ("ó", "o"), ("ô", "o"), ("õ", "o"),
+        ("ú", "u"), ("ç", "c"),
+    ):
+        low = low.replace(a, b)
+    return low
+
+
+TRANSPORT_FILTER_KEYWORDS = (
+    "onibus", "transporte", "transito", "mobilidade", "passe", "tarifa",
+    "interdi", "desvio", "semaforo", "viario", "viaria", "linha", "linhas",
+    "itinerario", "terminal", "estacao", "move", "ecos", "transcon",
+    "mctrans", "mocbus", "smu", "metropolitano", "rmbh", "corredor", "frota",
+)
+
+
+def _matches_keywords(text: str, keywords=TRANSPORT_FILTER_KEYWORDS) -> bool:
+    norm = _norm_kw_text(text)
+    return any(k in norm for k in keywords)
+
+
+def _slug_id(prefix: str, value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", _norm_kw_text(value)).strip("-")
+    return f"{prefix}-{slug[:42]}" if slug else f"{prefix}-item"
+
+
+def _parse_ntc_date(raw_text: str, mon_abbr: str = "", day_str: str = ""):
+    today = datetime.datetime.now(BRT_TZ).date()
+    m_full = re.search(r"(\d{2})\s+([A-ZÇ]{3})\s+(\d{4})(?:\s*-\s*(\d{2})h(\d{2}))?", (raw_text or "").upper())
+    if m_full:
+        dd = int(m_full.group(1))
+        mo = PT_MONTHS.get(m_full.group(2).lower(), 0)
+        yy = int(m_full.group(3))
+        hh = int(m_full.group(4) or 8)
+        mi = int(m_full.group(5) or 0)
+        if 1 <= mo <= 12:
+            try:
+                dt = datetime.datetime(yy, mo, dd, hh, mi, tzinfo=BRT_TZ)
+                return dt.isoformat(), f"{dd:02d}/{mo:02d}/{yy} • {hh:02d}:{mi:02d}"
+            except ValueError:
+                pass
+    low = (raw_text or "").lower()
+    if "hoje" in low:
+        dt = datetime.datetime(today.year, today.month, today.day, 9, 0, tzinfo=BRT_TZ)
+        return dt.isoformat(), f"{today.day:02d}/{today.month:02d}/{today.year} • Hoje"
+    if "ontem" in low:
+        yd = today - datetime.timedelta(days=1)
+        dt = datetime.datetime(yd.year, yd.month, yd.day, 9, 0, tzinfo=BRT_TZ)
+        return dt.isoformat(), f"{yd.day:02d}/{yd.month:02d}/{yd.year} • Ontem"
+    m_ago = re.search(r"h[aá]\s*(\d+)\s*dia", low)
+    if m_ago:
+        yd = today - datetime.timedelta(days=int(m_ago.group(1)))
+        dt = datetime.datetime(yd.year, yd.month, yd.day, 9, 0, tzinfo=BRT_TZ)
+        return dt.isoformat(), f"{yd.day:02d}/{yd.month:02d}/{yd.year}"
+    mo = PT_MONTHS.get((mon_abbr or "").strip().lower(), 0)
+    if mo and day_str.isdigit():
+        dd = int(day_str)
+        yy = today.year if (mo, dd) <= (today.month, today.day + 1) else today.year - 1
+        try:
+            dt = datetime.datetime(yy, mo, dd, 9, 0, tzinfo=BRT_TZ)
+            return dt.isoformat(), f"{dd:02d}/{mo:02d}/{yy}"
+        except ValueError:
+            pass
+    return "", (raw_text or "Portal Oficial").strip()[:32]
+
+
+def scrape_ntc_portal_news(
+    base_url: str,
+    path: str,
+    source_label: str,
+    id_prefix: str,
+    filter_transport: bool = False,
+    max_items: int = 12,
+    timeout: int = 8,
+):
+    page_html = _fetch_html(base_url.rstrip("/") + path, timeout=timeout)
+    items = []
+    seen = set()
+    block_re = re.compile(
+        r'<a[^>]+href="(/portal/noticias/0/3/[^"]+)"[^>]*>([\s\S]*?)</a>',
+        re.IGNORECASE,
+    )
+    for m in block_re.finditer(page_html):
+        rel = m.group(1).strip()
+        if rel in seen:
+            continue
+        inner = m.group(2)
+        tm = re.search(r'class="ntc_titulo_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        if not tm:
+            continue
+        title = _strip_tags(tm.group(1))
+        if len(title) < 12 or len(title) > 220:
+            continue
+        dm_desc = re.search(r'class="ntc_descricao_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        summary = _strip_tags(dm_desc.group(1)) if dm_desc else ""
+        if len(summary) > 240:
+            summary = summary[:237].rstrip(" ,.;-") + "..."
+        cm = re.search(r'class="ntc_categoria_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        cat_raw = _strip_tags(cm.group(1)) if cm else ""
+
+        if filter_transport and not _matches_keywords(f"{cat_raw} {title} {summary}"):
+            continue
+
+        seen.add(rel)
+        dtm = re.search(r'class="ntc_data_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        mm = re.search(r'class="ntc_mes_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        ddm = re.search(r'class="ntc_dia_noticia[^"]*"[^>]*>([\s\S]*?)</div>', inner, re.IGNORECASE)
+        pub_iso, pub_label = _parse_ntc_date(
+            _strip_tags(dtm.group(1)) if dtm else "",
+            _strip_tags(mm.group(1)) if mm else "",
+            _strip_tags(ddm.group(1)) if ddm else "",
+        )
+        full_url = base_url.rstrip("/") + rel
+        items.append({
+            "id": _slug_id(id_prefix, rel.strip("/").split("/")[-1]),
+            "title": title,
+            "summary": summary or f"Comunicado oficial publicado em {source_label}.",
+            "published_at": pub_iso,
+            "published_label": pub_label or source_label,
+            "source": source_label,
+            "url": full_url,
+            "urgent": is_urgent_title(f"{title} {summary}"),
+            "category": classify_category(f"{cat_raw} {title}"),
+        })
+        if len(items) >= max_items:
+            break
+    return items
+
+
+def scrape_google_news_rss(
+    query: str,
+    source_label: str,
+    id_prefix: str,
+    required_keywords=TRANSPORT_FILTER_KEYWORDS,
+    min_year: int = 2025,
+    strip_suffixes=(),
+    max_items: int = 12,
+    timeout: int = 8,
+):
+    rss_url = (
+        "https://news.google.com/rss/search?q="
+        + urllib.parse.quote(query)
+        + "&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+    )
+    xml_text = _fetch_html(rss_url, timeout=timeout)
+    root = ET.fromstring(xml_text)
+    items = []
+    seen_titles = set()
+    exclude_noise = ("licitacao", "licitação", "pregao", "pregão", "vacinacao", "creche", "rabec", "atir", "homicid", "ipva", "residuo", "lixo hospitalar")
+
+    for node in root.findall("./channel/item"):
+        title = _strip_tags(node.findtext("title") or "")
+        link = (node.findtext("link") or "").strip()
+        pub_raw = (node.findtext("pubDate") or "").strip()
+        src_el = node.find("source")
+        src_txt = _strip_tags(src_el.text) if src_el is not None and src_el.text else ""
+        if not title or not link:
+            continue
+
+        # Remove sufixo do portal adicionado pelo Google News
+        for suf in strip_suffixes:
+            if title.lower().endswith(suf.lower()):
+                title = title[: -len(suf)].strip(" -|")
+        if src_txt and title.lower().endswith(f"- {src_txt}".lower()):
+            title = title[: -(len(src_txt) + 2)].strip(" -|")
+
+        norm_t = _norm_kw_text(title)
+        if any(bad in norm_t for bad in exclude_noise):
+            continue
+        if required_keywords and not _matches_keywords(title, required_keywords):
+            continue
+        if norm_t in seen_titles:
+            continue
+
+        pub_iso = ""
+        pub_label = src_txt or source_label
+        if pub_raw:
+            try:
+                dt = email.utils.parsedate_to_datetime(pub_raw)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+                dt_brt = dt.astimezone(BRT_TZ)
+                if dt_brt.year < min_year:
+                    continue
+                pub_iso = dt_brt.isoformat()
+                pub_label = dt_brt.strftime("%d/%m/%Y • %H:%M")
+            except Exception:
+                pass
+
+        seen_titles.add(norm_t)
+        items.append({
+            "id": _slug_id(id_prefix, title),
+            "title": title,
+            "summary": f"Notícia oficial indexada de {src_txt or source_label}.",
+            "published_at": pub_iso,
+            "published_label": pub_label,
+            "source": src_txt or source_label,
+            "url": link,
+            "urgent": is_urgent_title(title),
+            "category": classify_category(title),
+        })
+        if len(items) >= max_items:
+            break
+    return items
+
+
+def scrape_der_mg_news(timeout: int = 8):
+    items = []
+    seen = set()
+    try:
+        page_html = _fetch_html("https://www.der.mg.gov.br/noticias", timeout=timeout)
+        link_re = re.compile(r'<a[^>]+href="(/noticias/\d+-[^"]+)"[^>]*>([\s\S]*?)</a>', re.IGNORECASE)
+        date_re = re.compile(r"(\d{2}/\d{2}/\d{4})")
+        for m in link_re.finditer(page_html):
+            rel = m.group(1).strip()
+            if rel in seen:
+                continue
+            title = _strip_tags(m.group(2))
+            if len(title) < 18:
+                # Primeiro link pode envolver apenas a imagem; procura o título próximo
+                ctx = page_html[m.end() : m.end() + 500]
+                hm = re.search(r'<h[1-3][^>]*>([\s\S]*?)</h[1-3]>', ctx, re.IGNORECASE)
+                if hm:
+                    title = _strip_tags(hm.group(1))
+            if len(title) < 18 or len(title) > 220:
+                continue
+            seen.add(rel)
+            ctx_txt = _strip_tags(page_html[max(0, m.start() - 250) : min(len(page_html), m.end() + 450)])
+            dm = date_re.search(ctx_txt)
+            pub_iso = ""
+            pub_label = "DER-MG"
+            if dm:
+                d_str = dm.group(1)
+                pub_label = d_str
+                try:
+                    dd, mm, yyyy = d_str.split("/")
+                    pub_iso = f"{yyyy}-{mm}-{dd}T09:00:00-03:00"
+                except Exception:
+                    pub_iso = ""
+            items.append({
+                "id": _slug_id("rmbh-der", rel.split("/")[-1]),
+                "title": title,
+                "summary": "Comunicado oficial publicado no portal do DER-MG (infraestrutura e transporte estadual).",
+                "published_at": pub_iso,
+                "published_label": pub_label,
+                "source": "DER-MG / SEINFRA",
+                "url": f"https://www.der.mg.gov.br{rel}",
+                "urgent": is_urgent_title(title),
+                "category": classify_category(title),
+            })
+            if len(items) >= 12:
+                break
+    except Exception:
+        pass
+
+    # Prioriza itens de mobilidade/transporte/RMBH no topo e complementa com RSS oficial
+    rmbh_kws = ("onibus", "metropolitano", "rmbh", "mobilidade", "transporte", "move", "metro", "tarifa", "terminal", "radares", "mg-", "br-", "pista")
+    relevant = [i for i in items if _matches_keywords(i["title"], rmbh_kws)]
+    if len(relevant) < 4:
+        relevant = items[:6]
+
+    try:
+        rss_items = scrape_google_news_rss(
+            query='(site:der.mg.gov.br OR site:agenciaminas.mg.gov.br) (onibus OR metropolitano OR RMBH OR "Grande BH" OR MOVE OR mobilidade)',
+            source_label="DER-MG / Agência Minas",
+            id_prefix="rmbh-rss",
+            required_keywords=("onibus", "metropolitano", "rmbh", "grande bh", "move", "metro", "mobilidade", "transporte coletivo"),
+            min_year=2025,
+            strip_suffixes=(" - Agência Minas", " - Departamento de Estradas de Rodagem de Minas Gerais"),
+            max_items=6,
+            timeout=timeout,
+        )
+        seen_t = {_norm_kw_text(i["title"]) for i in relevant}
+        for ri in rss_items:
+            nt = _norm_kw_text(ri["title"])
+            if nt not in seen_t:
+                seen_t.add(nt)
+                relevant.append(ri)
+    except Exception:
+        pass
+
+    return relevant[:12]
+
+
+def scrape_moc_portal_news(timeout: int = 8):
+    items = []
+    seen = set()
+    try:
+        page_html = _fetch_html("https://portal.montesclaros.mg.gov.br/noticias", timeout=timeout)
+        link_re = re.compile(
+            r'<a[^>]+href="(https://portal\.montesclaros\.mg\.gov\.br/noticia/[^"]+)"[^>]*>([\s\S]*?)</a>',
+            re.IGNORECASE,
+        )
+        date_re = re.compile(r"(\d{2}/\d{2}/\d{4})")
+        moc_kws = ("mctrans", "mocbus", "onibus", "transporte", "transito", "mobilidade", "avenida", "interdi", "desvio", "semaforo", "viario", "viaria", "ponte", "asfalto")
+        for m in link_re.finditer(page_html):
+            url = m.group(1).strip()
+            if url in seen:
+                continue
+            raw_txt = _strip_tags(m.group(2))
+            if len(raw_txt) < 20 or not _matches_keywords(raw_txt, moc_kws):
+                continue
+            seen.add(url)
+            dm = date_re.search(raw_txt)
+            pub_iso = ""
+            pub_label = "Prefeitura de Montes Claros"
+            if dm:
+                d_str = dm.group(1)
+                pub_label = d_str
+                try:
+                    dd, mm, yyyy = d_str.split("/")
+                    pub_iso = f"{yyyy}-{mm}-{dd}T09:00:00-03:00"
+                except Exception:
+                    pub_iso = ""
+                raw_txt = raw_txt.replace(d_str, "").strip(" -|")
+            items.append({
+                "id": _slug_id("moc", url.split("/")[-1]),
+                "title": raw_txt[:180],
+                "summary": "Comunicado oficial publicado no portal da Prefeitura de Montes Claros.",
+                "published_at": pub_iso,
+                "published_label": pub_label,
+                "source": "MCTrans / Pref. Montes Claros",
+                "url": url,
+                "urgent": is_urgent_title(raw_txt),
+                "category": classify_category(raw_txt),
+            })
+            if len(items) >= 8:
+                break
+    except Exception:
+        pass
+
+    try:
+        rss_items = scrape_google_news_rss(
+            query="(site:montesclaros.mg.gov.br OR site:mctransonline.com.br) (onibus OR transporte OR transito OR MCTrans OR mobilidade)",
+            source_label="MCTrans / Pref. Montes Claros",
+            id_prefix="moc-rss",
+            required_keywords=("onibus", "transporte", "transito", "mctrans", "mocbus", "mobilidade", "avenida", "ponte", "viario"),
+            min_year=2025,
+            strip_suffixes=(" - Prefeitura Montes Claros",),
+            max_items=8,
+            timeout=timeout,
+        )
+        seen_t = {_norm_kw_text(i["title"]) for i in items}
+        for ri in rss_items:
+            nt = _norm_kw_text(ri["title"])
+            if nt not in seen_t:
+                seen_t.add(nt)
+                items.append(ri)
+    except Exception:
+        pass
+
+    return items[:12]
+
+
 MG_CITY_NEWS_META = {
     "contagem": {
         "source_name": "TransCon / Prefeitura de Contagem",
-        "source_url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/",
+        "source_url": "https://www.transcon.contagem.mg.gov.br/portal/noticias",
         "fallback": [
             {
                 "id": "contagem-transcon-quadro-oficial",
@@ -219,10 +602,21 @@ MG_CITY_NEWS_META = {
                 "category": "Linhas & Horários",
             },
             {
+                "id": "contagem-transcon-noticias",
+                "title": "Central de Notícias da TransCon — Desvios, interdições e operações especiais",
+                "summary": "Acompanhe os comunicados atualizados da autarquia municipal sobre mudanças no trânsito e horários em feriados e férias.",
+                "published_at": "2026-12-19T09:00:00-03:00",
+                "published_label": "Portal TransCon",
+                "source": "TransCon / Contagem",
+                "url": "https://www.transcon.contagem.mg.gov.br/portal/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
                 "id": "contagem-transcon-ouvidoria",
                 "title": "Canal oficial SigaBus e Ouvidoria para sugestões e reclamações em Contagem",
                 "summary": "Registre ocorrências sobre cumprimento de horários, atendimento ou condições da frota diretamente junto à TransCon.",
-                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_at": "2026-12-18T08:00:00-03:00",
                 "published_label": "Portal TransCon",
                 "source": "TransCon / Contagem",
                 "url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1009/sigabus/",
@@ -247,10 +641,21 @@ MG_CITY_NEWS_META = {
                 "category": "Linhas & Horários",
             },
             {
+                "id": "jf-smu-noticias",
+                "title": "Avisos oficiais da Prefeitura de Juiz de Fora sobre tarifa e operação dos ônibus",
+                "summary": "Acompanhe notas oficiais da PJF e da Secretaria de Mobilidade Urbana sobre tarifas, desvios e melhorias no atendimento.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Portal PJF / SMU",
+                "source": "SMU / PJF",
+                "url": "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+            {
                 "id": "jf-smu-atendimento",
                 "title": "Canais oficiais de atendimento e fiscalização da Secretaria de Mobilidade Urbana (SMU)",
                 "summary": "Em caso de atraso, falha de atendimento ou dúvida operacional, acione a Supervisão de Monitoramento do Transporte da PJF.",
-                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_at": "2026-12-18T08:00:00-03:00",
                 "published_label": "Portal PJF / SMU",
                 "source": "SMU / PJF",
                 "url": "https://www.pjf.mg.gov.br/secretarias/smu/atendimento.php",
@@ -261,7 +666,7 @@ MG_CITY_NEWS_META = {
     },
     "betim": {
         "source_name": "ECOS / Prefeitura de Betim",
-        "source_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+        "source_url": "https://www.betim.mg.gov.br/portal/noticias",
         "fallback": [
             {
                 "id": "betim-ecos-horarios",
@@ -275,10 +680,21 @@ MG_CITY_NEWS_META = {
                 "category": "Linhas & Horários",
             },
             {
+                "id": "betim-ecos-noticias",
+                "title": "Portal de Notícias da Prefeitura de Betim — Obras viárias e mobilidade",
+                "summary": "Fique por dentro de desvios, alterações viárias e avisos sobre passe escolar e transporte coletivo publicados pela ECOS.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Prefeitura de Betim",
+                "source": "ECOS / Betim",
+                "url": "https://www.betim.mg.gov.br/portal/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
                 "id": "betim-ouvidoria",
                 "title": "Ouvidoria Municipal de Betim — Registre sugestões ou reclamações sobre as linhas",
                 "summary": "Manifestações oficiais sobre o sistema coletivo municipal podem ser registradas diretamente no portal da Prefeitura de Betim.",
-                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_at": "2026-12-18T08:00:00-03:00",
                 "published_label": "Prefeitura de Betim",
                 "source": "ECOS / Betim",
                 "url": "https://www.betim.mg.gov.br/ouvidoria",
@@ -289,12 +705,12 @@ MG_CITY_NEWS_META = {
     },
     "montesclaros": {
         "source_name": "MCTrans / MocBus",
-        "source_url": "https://www.mctransonline.com.br/",
+        "source_url": "https://portal.montesclaros.mg.gov.br/noticias",
         "fallback": [
             {
                 "id": "moc-mctrans-avisos",
                 "title": "MCTrans — Avisos oficiais e alterações do transporte coletivo de Montes Claros",
-                "summary": "Consulte informações de fiscalização, horários em feriados e comunicados operacionais no portal oficial da MCTrans.",
+                "summary": "Consulte informações de fiscalização, interdições de vias, horários em feriados e comunicados operacionais no portal oficial da MCTrans.",
                 "published_at": "2026-12-20T08:00:00-03:00",
                 "published_label": "Portal MCTrans",
                 "source": "MCTrans",
@@ -303,10 +719,21 @@ MG_CITY_NEWS_META = {
                 "category": "Linhas & Horários",
             },
             {
+                "id": "moc-prefeitura-noticias",
+                "title": "Portal da Prefeitura de Montes Claros — Mobilidade e intervenções urbanas",
+                "summary": "Acompanhe notícias oficiais sobre obras em avenidas, melhorias viárias e ações da MCTrans na cidade.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. Montes Claros",
+                "source": "MCTrans / Pref. Montes Claros",
+                "url": "https://portal.montesclaros.mg.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
                 "id": "moc-mocbus-consulta",
                 "title": "Consórcio MocBus — Quadros de horários e integração por linhas",
                 "summary": "Horários oficiais de dias úteis, sábados e domingos/feriados e regras de integração do transporte urbano de Montes Claros.",
-                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_at": "2026-12-18T08:00:00-03:00",
                 "published_label": "Consórcio MocBus",
                 "source": "MocBus",
                 "url": "https://www.mocbus.com.br/index.php/consulta-por-linhas",
@@ -317,7 +744,7 @@ MG_CITY_NEWS_META = {
     },
     "rmbh": {
         "source_name": "SEINFRA / DER-MG (RMBH)",
-        "source_url": "https://www.der.mg.gov.br/",
+        "source_url": "https://www.der.mg.gov.br/noticias",
         "fallback": [
             {
                 "id": "rmbh-der-horarios",
@@ -331,10 +758,21 @@ MG_CITY_NEWS_META = {
                 "category": "Linhas & Horários",
             },
             {
+                "id": "rmbh-der-noticias",
+                "title": "Portal de Notícias do DER-MG — Rodovias, mobilidade e transporte estadual",
+                "summary": "Acompanhe comunicados oficiais sobre intervenções em rodovias metropolitanas, novos ônibus e investimentos na RMBH.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "DER-MG / SEINFRA",
+                "source": "SEINFRA / DER-MG",
+                "url": "https://www.der.mg.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
                 "id": "rmbh-ouvidoria-mg",
                 "title": "Ouvidoria Geral de Minas Gerais (162) — Fiscalização do transporte metropolitano",
                 "summary": "Registre reclamações sobre atrasos, descumprimento de horário ou condições dos ônibus metropolitanos da RMBH diretamente no canal oficial de MG.",
-                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_at": "2026-12-18T08:00:00-03:00",
                 "published_label": "Ouvidoria MG",
                 "source": "SEINFRA / DER-MG",
                 "url": "https://www.ouvidoriageral.mg.gov.br/",
@@ -346,65 +784,121 @@ MG_CITY_NEWS_META = {
 }
 
 
+def _order_news_items(items):
+    urgent_list = sorted([i for i in items if i.get("urgent")], key=lambda x: x.get("published_at") or "", reverse=True)
+    normal_list = sorted([i for i in items if not i.get("urgent")], key=lambda x: x.get("published_at") or "", reverse=True)
+    return urgent_list + normal_list, len(urgent_list)
+
+
 def fetch_official_news(city_id: str = "bh"):
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     city_key = (city_id or "bh").strip().lower()
-    if city_key != "bh":
-        meta = MG_CITY_NEWS_META.get(city_key)
-        if not meta:
-            return {
-                "city_id": city_key,
-                "source_name": "Portal Oficial de Mobilidade",
-                "source_url": "",
-                "fetched_at": now_iso,
-                "live": False,
-                "urgent_count": 0,
-                "items": [],
-            }
-        items = list(meta["fallback"])
+
+    if city_key == "bh":
+        live = False
+        items = []
+        try:
+            scraped = scrape_pbh_transit_news(timeout=8)
+            if scraped:
+                items = scraped
+                live = True
+        except Exception:
+            items = []
+        if not items:
+            items = list(PBH_FALLBACK_NEWS)
+        ordered, urgent_n = _order_news_items(items)
+        return {
+            "city_id": "bh",
+            "source_name": "PBH / SUMOB / BHTrans",
+            "source_url": PBH_NEWS_URL,
+            "fetched_at": now_iso,
+            "live": live,
+            "urgent_count": urgent_n,
+            "items": ordered,
+        }
+
+    meta = MG_CITY_NEWS_META.get(city_key)
+    if not meta:
         return {
             "city_id": city_key,
-            "source_name": meta["source_name"],
-            "source_url": meta["source_url"],
+            "source_name": "Portal Oficial de Mobilidade",
+            "source_url": "",
             "fetched_at": now_iso,
             "live": False,
-            "urgent_count": sum(1 for i in items if i.get("urgent")),
-            "items": items,
+            "urgent_count": 0,
+            "items": [],
         }
 
     live = False
     items = []
     try:
-        scraped = scrape_pbh_transit_news(timeout=8)
-        if scraped:
-            items = scraped
-            live = True
+        if city_key == "contagem":
+            items = scrape_ntc_portal_news(
+                base_url="https://www.transcon.contagem.mg.gov.br",
+                path="/portal/noticias",
+                source_label="TransCon / Contagem",
+                id_prefix="ctg",
+                filter_transport=False,
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "betim":
+            items = scrape_ntc_portal_news(
+                base_url="https://www.betim.mg.gov.br",
+                path="/portal/noticias",
+                source_label="ECOS / Pref. de Betim",
+                id_prefix="btm",
+                filter_transport=True,
+                max_items=10,
+                timeout=8,
+            )
+            live = bool(items)
+            # Se a primeira página tiver menos de 3 notícias de transporte, complementa com avisos ECOS
+            if len(items) < 3:
+                seen_urls = {i["url"] for i in items}
+                for fb in meta["fallback"]:
+                    if fb["url"] not in seen_urls:
+                        items.append(dict(fb))
+        elif city_key == "rmbh":
+            items = scrape_der_mg_news(timeout=8)
+            live = bool(items)
+        elif city_key == "juizdefora":
+            items = scrape_google_news_rss(
+                query="site:pjf.mg.gov.br (onibus OR transporte OR transito OR SMU OR tarifa OR mobilidade OR interdicao)",
+                source_label="SMU / Pref. Juiz de Fora",
+                id_prefix="jf",
+                required_keywords=("onibus", "transporte", "transito", "smu", "tarifa", "mobilidade", "interdi", "desvio", "linha", "viario"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Juiz de Fora (PJF)", " - Prefeitura de Juiz de Fora"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "montesclaros":
+            items = scrape_moc_portal_news(timeout=8)
+            live = bool(items)
     except Exception:
         items = []
+        live = False
 
     if not items:
-        items = list(PBH_FALLBACK_NEWS)
+        items = [dict(fb) for fb in meta["fallback"]]
 
-    # Ordena urgentes primeiro mantendo recência
-    items.sort(key=lambda it: (0 if it.get("urgent") else 1, it.get("published_at") or ""), reverse=False)
-    # Urgent items sorted newest first, then normal newest first
-    urgent_list = sorted([i for i in items if i.get("urgent")], key=lambda x: x.get("published_at") or "", reverse=True)
-    normal_list = sorted([i for i in items if not i.get("urgent")], key=lambda x: x.get("published_at") or "", reverse=True)
-    ordered = urgent_list + normal_list
-
+    ordered, urgent_n = _order_news_items(items)
     return {
-        "city_id": "bh",
-        "source_name": "PBH / SUMOB / BHTrans",
-        "source_url": PBH_NEWS_URL,
+        "city_id": city_key,
+        "source_name": meta["source_name"],
+        "source_url": meta["source_url"],
         "fetched_at": now_iso,
         "live": live,
-        "urgent_count": len(urgent_list),
+        "urgent_count": urgent_n,
         "items": ordered,
     }
 
 
 if __name__ == "__main__":
-    out = fetch_official_news("bh")
-    print(f"[news] live={out['live']} items={len(out['items'])} urgent={out['urgent_count']}")
-    if out["items"]:
-        print("  top:", out["items"][0]["title"])
+    for cid in ("bh", "rmbh", "contagem", "juizdefora", "betim", "montesclaros"):
+        out = fetch_official_news(cid)
+        top = out["items"][0]["title"][:75] if out["items"] else "(vazio)"
+        print(f"[news:{cid:12s}] live={str(out['live']):5s} items={len(out['items']):2d} urgent={out['urgent_count']} | {top}")

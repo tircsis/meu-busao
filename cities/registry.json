@@ -48,9 +48,9 @@
       "ombudsman_label": "Ouvidoria MG (162)",
       "ombudsman_url": "https://www.ouvidoriageral.mg.gov.br/",
       "news_source_name": "SEINFRA / DER-MG (RMBH)",
-      "news_source_url": "https://www.der.mg.gov.br/",
+      "news_source_url": "https://www.der.mg.gov.br/noticias",
       "has_realtime_gps": false,
-      "has_explore": false,
+      "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
@@ -77,7 +77,7 @@
       "news_source_name": "TransCon / Prefeitura de Contagem",
       "news_source_url": "https://www.transcon.contagem.mg.gov.br/portal/noticias",
       "has_realtime_gps": false,
-      "has_explore": false,
+      "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "08-30", "name": "Aniversário de Contagem" },
@@ -104,7 +104,7 @@
       "news_source_name": "SMU / Prefeitura de Juiz de Fora",
       "news_source_url": "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html",
       "has_realtime_gps": false,
-      "has_explore": false,
+      "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "06-13", "name": "Santo Antônio (Padroeiro de Juiz de Fora)" }
@@ -128,9 +128,9 @@
       "ombudsman_label": "Ouvidoria Betim",
       "ombudsman_url": "https://www.betim.mg.gov.br/ouvidoria",
       "news_source_name": "ECOS / Prefeitura de Betim",
-      "news_source_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+      "news_source_url": "https://www.betim.mg.gov.br/portal/noticias",
       "has_realtime_gps": false,
-      "has_explore": false,
+      "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "07-16", "name": "Nossa Senhora do Carmo (Padroeira de Betim)" },
@@ -155,9 +155,9 @@
       "ombudsman_label": "Ouvidoria MCTrans",
       "ombudsman_url": "https://www.mctransonline.com.br/",
       "news_source_name": "MCTrans / MocBus",
-      "news_source_url": "https://www.mctransonline.com.br/",
+      "news_source_url": "https://portal.montesclaros.mg.gov.br/noticias",
       "has_realtime_gps": false,
-      "has_explore": false,
+      "has_explore": true,
       "has_stops_index": false,
       "municipal_holidays": [
         { "mmdd": "07-03", "name": "Aniversário de Montes Claros" }
