@@ -1,3 +1,4 @@
+import NL_MAP from "./nlmap.js";
 /**
  * Meu Busão v2.0 — API de Escala na Borda (Fase A)
  * Plataforma: Cloudflare Workers + Cloudflare D1 + Cloudflare Edge Cache
@@ -54,7 +55,7 @@ const URGENT_RE =
   /greve|paralisa[cç][aã]o|interdi[cç][aã]o|interven[cç][oõ]es|desvio|bloqueio|esquema especial|altera[cç][aã]o|altera[cç][oõ]es|emerg[eê]ncia|interrup[cç][aã]o|suspens[aã]o/i;
 
 const PBH_CKAN_LINES_URL =
-  "https://dados.pbh.gov.br/api/3/action/datastore_search?resource_id=b89635c8-9a76-4847-b15e-81266149334d&limit=1000";
+  "https://ckan.pbh.gov.br/api/3/action/datastore_search?resource_id=150bddd0-9a2c-4731-ade9-54aa56717fb6&limit=3000";
 
 function corsHeaders(extra = {}) {
   return {
@@ -651,7 +652,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
     return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
   }
 
-  const rtMemKey = `rt:${shortName}:${isSup ? "1" : "0"}`;
+  const rtMemKey = `rt3:${shortName}:${isSup ? "1" : "0"}`;
   const memHit = memCacheGet(rtMemKey);
   if (memHit) {
     return jsonResp(memHit, 200, {
@@ -663,7 +664,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
   const cache = caches.default;
   const lineCacheKey = makeEdgeCacheKey(
     url.origin,
-    `/v2/realtime?linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
+    `/v2/realtime?v=3&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
   );
   try {
     const cached = await cache.match(lineCacheKey);
@@ -678,27 +679,24 @@ async function handlePbhRealtimeProxy(url, ctx) {
 
   try {
     const normShort = shortName.replace(/[^0-9A-Z]/g, "");
-    const targetNls = new Set([shortName, normShort]);
+    const strippedShort = /^\d+$/.test(normShort) ? String(parseInt(normShort, 10)) : normShort;
+    const targetNls = new Set();
+    let ckanLoaded = false;
 
-    try {
-      const ckan = await fetchCachedJson(
-        url.origin,
-        "/__internal/pbh_ckan_lines",
-        PBH_CKAN_LINES_URL,
-        86400,
-        5000,
-        ctx
-      );
-      const records = (ckan && ckan.result && ckan.result.records) || [];
-      for (const rec of records) {
-        const linha = String(rec.Linha || "").trim().toUpperCase();
-        const nl = String(rec.NumeroLinha || "").trim().toUpperCase();
-        if (linha && nl && linha.replace(/[^0-9A-Z]/g, "") === normShort) {
-          targetNls.add(nl);
-        }
+    const staticNls = NL_MAP[normShort] || NL_MAP[strippedShort];
+    if (staticNls && staticNls.length) {
+      ckanLoaded = true;
+      for (const nl of staticNls) {
+        targetNls.add(nl);
+        targetNls.add(String(parseInt(nl, 10)));
       }
-    } catch {
-      // prossegue com o código normalizado mesmo se CKAN oscilar
+    }
+
+    // Só usa o código público cru se o dicionário oficial CKAN não respondeu ou para linhas suplementares sem NL próprio
+    if (!ckanLoaded || (isSup && targetNls.size === 0)) {
+      targetNls.add(shortName);
+      targetNls.add(normShort);
+      targetNls.add(strippedShort);
     }
 
     const feedUrl = isSup
@@ -706,35 +704,53 @@ async function handlePbhRealtimeProxy(url, ctx) {
       : "https://temporeal.pbh.gov.br/?param=D";
     const feed = await fetchCachedJson(
       url.origin,
-      isSup ? "/__internal/pbh_feed_sd" : "/__internal/pbh_feed_d",
+      isSup ? "/__internal/pbh_feed_sd_v3" : "/__internal/pbh_feed_d_v3",
       feedUrl,
       15,
-      6000,
+      7000,
       ctx
     );
 
-    const vehicles = [];
-    if (Array.isArray(feed)) {
+    // Deduplica por veículo (NV), mantendo sempre a posição mais recente (maior HR)
+    const byVehicle = new Map();
+    if (Array.isArray(feed) && targetNls.size > 0) {
       for (const item of feed) {
-        const nl = String(item.NL || "").trim().toUpperCase();
-        if (!targetNls.has(nl)) continue;
+        const nlRaw = String(item.NL || "").trim().toUpperCase();
+        const nlStripped = /^\d+$/.test(nlRaw) ? String(parseInt(nlRaw, 10)) : nlRaw;
+        if (!targetNls.has(nlRaw) && !targetNls.has(nlStripped)) continue;
+
         const lat = Number(item.LT);
         const lon = Number(item.LG);
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        vehicles.push({
-          id: String(item.NV || ""),
-          lat,
-          lon,
-          speed: Number(item.VL || 0),
-          direction: String(item.SV || ""),
-          hr: String(item.HR || ""),
-        });
+        if (lat < -20.25 || lat > -19.55 || lon < -44.25 || lon > -43.65) continue;
+
+        const sv = String(item.SV || "").trim();
+        const speed = Number(item.VL || 0);
+        // SV=0 com velocidade 0 indica veículo parado em garagem/recolhido fora de viagem
+        if (sv === "0" && speed <= 0) continue;
+
+        const id = String(item.NV || "").trim();
+        const hr = String(item.HR || "").trim();
+        const key = id || `${lat.toFixed(5)},${lon.toFixed(5)}`;
+        const prev = byVehicle.get(key);
+        if (!prev || hr >= prev.hr) {
+          byVehicle.set(key, {
+            id,
+            lat,
+            lon,
+            speed,
+            direction: sv,
+            hr,
+          });
+        }
       }
     }
+    const vehicles = Array.from(byVehicle.values());
 
     const payload = {
       available: true,
       source: "PBH / SUMOB Tempo Real (Cache Borda 15s)",
+      mapped_nls: Array.from(targetNls),
       vehicles,
     };
     memCacheSet(rtMemKey, payload, 15);
