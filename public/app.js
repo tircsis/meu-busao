@@ -976,6 +976,10 @@
       state.currentView = "news";
       el.viewNews.classList.remove("hidden");
       updateAppModeNavUI("news");
+      if (state.newsData) {
+        markCurrentUrgentNewsSeen();
+      }
+      renderUrgentNewsBanner();
       window.scrollTo({ top: 0, behavior: "instant" });
       if (previousView !== "news") {
         triggerNativeInterstitial("news");
@@ -5199,15 +5203,69 @@
 
   /* ---- Notícias Oficiais em Tempo Real ---- */
 
-  function renderUrgentNewsBanner() {
-    if (!el.urgentNewsBanner || !state.newsData) return;
-    const items = state.newsData.items || [];
-    const urgent = items.find((i) => i.urgent);
-    if (el.navNewsDot) {
-      el.navNewsDot.classList.toggle("hidden", !urgent);
+  const STORAGE_SEEN_URGENT_NEWS = "meubusao_seen_urgent_news_v1";
+
+  function urgentNewsFingerprint(item) {
+    return String((item && (item.id || item.url || item.title)) || "").trim().toLowerCase();
+  }
+
+  function getSeenUrgentNewsSet(cityId = state.cityId) {
+    try {
+      const raw = localStorage.getItem(storageKeyForCity(STORAGE_SEEN_URGENT_NEWS, cityId));
+      if (!raw) return new Set();
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? new Set(arr.filter(Boolean).map((s) => String(s).toLowerCase())) : new Set();
+    } catch {
+      return new Set();
     }
-    if (urgent && !state.urgentNewsDismissed) {
-      if (el.urgentNewsText) el.urgentNewsText.textContent = urgent.title;
+  }
+
+  function markCurrentUrgentNewsSeen() {
+    const items = (state.newsData && state.newsData.items) || [];
+    const urgentKeys = items
+      .filter((i) => i && i.urgent)
+      .map(urgentNewsFingerprint)
+      .filter(Boolean);
+    if (!urgentKeys.length) return;
+    try {
+      const key = storageKeyForCity(STORAGE_SEEN_URGENT_NEWS, state.cityId);
+      const raw = localStorage.getItem(key);
+      const prev = raw ? JSON.parse(raw) : [];
+      const merged = Array.isArray(prev) ? prev.filter(Boolean).map((s) => String(s).toLowerCase()) : [];
+      const seenSet = new Set(merged);
+      for (const uk of urgentKeys) {
+        if (!seenSet.has(uk)) {
+          seenSet.add(uk);
+          merged.push(uk);
+        }
+      }
+      localStorage.setItem(key, JSON.stringify(merged.slice(-50)));
+    } catch {
+      // ignore
+    }
+  }
+
+  function renderUrgentNewsBanner() {
+    if (!el.urgentNewsBanner) return;
+    if (!state.newsData) {
+      el.urgentNewsBanner.classList.add("hidden");
+      if (el.navNewsDot) el.navNewsDot.classList.add("hidden");
+      return;
+    }
+    if (state.currentView === "news") {
+      markCurrentUrgentNewsSeen();
+      el.urgentNewsBanner.classList.add("hidden");
+      if (el.navNewsDot) el.navNewsDot.classList.add("hidden");
+      return;
+    }
+    const items = state.newsData.items || [];
+    const seen = getSeenUrgentNewsSet(state.cityId);
+    const unseenUrgent = items.find((i) => i && i.urgent && !seen.has(urgentNewsFingerprint(i)));
+    if (el.navNewsDot) {
+      el.navNewsDot.classList.toggle("hidden", !unseenUrgent);
+    }
+    if (unseenUrgent && !state.urgentNewsDismissed) {
+      if (el.urgentNewsText) el.urgentNewsText.textContent = unseenUrgent.title;
       el.urgentNewsBanner.classList.remove("hidden");
     } else {
       el.urgentNewsBanner.classList.add("hidden");
@@ -5230,6 +5288,9 @@
     }
     if (state.newsData && state.newsData.source_url && el.btnOpenNewsPortal) {
       el.btnOpenNewsPortal.href = state.newsData.source_url;
+    }
+    if (state.currentView === "news") {
+      markCurrentUrgentNewsSeen();
     }
     renderUrgentNewsBanner();
 
@@ -5587,8 +5648,10 @@
     }
     if (el.btnDismissUrgentNews) {
       el.btnDismissUrgentNews.addEventListener("click", () => {
+        markCurrentUrgentNewsSeen();
         state.urgentNewsDismissed = true;
         if (el.urgentNewsBanner) el.urgentNewsBanner.classList.add("hidden");
+        if (el.navNewsDot) el.navNewsDot.classList.add("hidden");
       });
     }
 
