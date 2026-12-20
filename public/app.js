@@ -13,6 +13,17 @@
   const STORAGE_MY_STOPS = "meubusao_my_stops_v1";
   const STORAGE_ALARMS = "meubusao_alarms_v1";
 
+  function storageKeyForCity(baseKey, cityId) {
+    const cid = String(cityId || state.cityId || "bh").toLowerCase();
+    return cid === "bh" ? baseKey : `${baseKey}_${cid}`;
+  }
+
+  function cityDataPath(relPath) {
+    const clean = String(relPath || "").replace(/^\/+/, "");
+    const cid = String(state.cityId || "bh").toLowerCase();
+    return cid === "bh" ? clean : `cities/${cid}/${clean}`;
+  }
+
   const state = {
     allLines: [],
     category: "all",
@@ -82,6 +93,17 @@
     simulatedMinutes: null, // null = tempo real BH
     serverMeta: null,
   };
+
+  function loadCityScopedUserState(cityId) {
+    const cid = String(cityId || "bh").toLowerCase();
+    state.favorites = loadJSON(storageKeyForCity(STORAGE_FAVS, cid), []);
+    state.favoriteDirections = loadJSON(storageKeyForCity(STORAGE_FAV_DIRECTIONS, cid), {});
+    state.startupLines = loadJSON(storageKeyForCity(STORAGE_STARTUP_LINES, cid), []);
+    state.recent = loadJSON(storageKeyForCity(STORAGE_RECENT, cid), []);
+    state.myStops = loadJSON(storageKeyForCity(STORAGE_MY_STOPS, cid), {});
+    state.alarms = loadJSON(storageKeyForCity(STORAGE_ALARMS, cid), []);
+    state.firedAlarmsToday = {};
+  }
 
   // DOM refs
   const $ = (id) => document.getElementById(id);
@@ -380,10 +402,13 @@
     const second = parseInt(map.second, 10);
     const weekday = map.weekday; // Mon, Tue, ..., Sat, Sun
 
+    const activeCityObj = getActiveCityObj();
     const holidayName =
-      window.MEUBUSAO_HOLIDAYS && typeof window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts === "function"
-        ? window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts(year, month, day)
-        : null;
+      window.MEUBUSAO_HOLIDAYS && typeof window.MEUBUSAO_HOLIDAYS.getCityHolidayForDateParts === "function"
+        ? window.MEUBUSAO_HOLIDAYS.getCityHolidayForDateParts(year, month, day, activeCityObj)
+        : window.MEUBUSAO_HOLIDAYS && typeof window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts === "function"
+          ? window.MEUBUSAO_HOLIDAYS.getBHHolidayForDateParts(year, month, day)
+          : null;
 
     let todayType = "util";
     if (holidayName || weekday === "Sun") todayType = "domingo";
@@ -498,21 +523,22 @@
   async function fetchStatus() {
     try {
       const isStatic = await detectDataMode();
-      let data = state._initialStatus;
+      const isBH = state.cityId === "bh";
+      let data = isBH ? state._initialStatus : null;
       if (!data) {
-        data = isStatic ? await fetchStaticJSON("status.json") : await (await fetch("./api/status")).json();
+        data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("status.json")) : await (await fetch("./api/status")).json();
       }
       state.serverMeta = data.meta || {};
       if (!state.googleMapsApiKey && data.google_maps_api_key) {
         state.googleMapsApiKey = data.google_maps_api_key;
       }
-      // Em modo estático / Android, o botão "Atualizar horários agora" dispara atualização silenciosa via GitHub Pages!
       if (el.btnSyncNow) {
-        el.btnSyncNow.classList.remove("hidden");
+        el.btnSyncNow.classList.toggle("hidden", !isBH);
       }
       const feedDate = formatFeedVersion(state.serverMeta.feed_version);
-      if (feedDate) {
-        el.feedBadgeInline.textContent = `SUMOB ${feedDate}`;
+      const agencyShort = String((getActiveCityObj().agency || "SUMOB")).split("/")[0].trim();
+      if (el.feedBadgeInline) {
+        el.feedBadgeInline.textContent = feedDate ? `${agencyShort} ${feedDate}` : agencyShort;
       }
       updateSettingsModalMeta();
     } catch {
@@ -523,7 +549,8 @@
   async function fetchAllLines() {
     try {
       const isStatic = await detectDataMode();
-      const data = isStatic ? await fetchStaticJSON("lines.json") : await (await fetch("./api/lines")).json();
+      const isBH = state.cityId === "bh";
+      const data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("lines.json")) : await (await fetch("./api/lines")).json();
       state.allLines = data.lines || [];
       el.countAll.textContent = String(state.allLines.length);
       renderQuickAccess();
@@ -558,7 +585,14 @@
   async function loadStopsIndex() {
     if (state.stopsIndex) return state.stopsIndex;
     const isStatic = await detectDataMode();
-    const data = isStatic ? await fetchStaticJSON("stops_index.json") : await (await fetch("./api/stops-index")).json();
+    const isBH = state.cityId === "bh";
+    const city = getActiveCityObj();
+    if (city.has_stops_index === false) {
+      state.stopsIndex = { d: [], s: [] };
+      state.stopsCatalog = [];
+      return state.stopsIndex;
+    }
+    const data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("stops_index.json")) : await (await fetch("./api/stops-index")).json();
     state.stopsIndex = data;
     buildStopsCatalog();
     return data;
@@ -581,7 +615,7 @@
       if (!prev || visitsLen > prev.score) {
         seen.set(key, {
           label: cleanStreet,
-          sub: `Ponto de ônibus em BH (${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`,
+          sub: `Ponto de ônibus em ${getActiveCityObj().name || "BH"} (${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`,
           lat: s[0],
           lon: s[1],
           score: visitsLen,
@@ -709,7 +743,7 @@
     }
     el.directionTabs.innerHTML = "";
     el.directionTabs.classList.add("hidden");
-    el.scheduleGrid.innerHTML = `<div class="loading-box">Buscando horários oficiais da SUMOB/BHTrans...</div>`;
+    el.scheduleGrid.innerHTML = `<div class="loading-box">Buscando horários oficiais (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")})...</div>`;
 
     if (pushHistory) {
       try {
@@ -723,9 +757,10 @@
 
     try {
       const isStatic = await detectDataMode();
+      const isBH = state.cityId === "bh";
       let data;
-      if (isStatic) {
-        data = await fetchStaticJSON(`lines/${encodeURIComponent(safeLineFilename(code))}.json`);
+      if (isStatic || !isBH) {
+        data = await fetchStaticJSON(cityDataPath(`lines/${encodeURIComponent(safeLineFilename(code))}.json`));
       } else {
         const endpoint = `./api/lines/${encodeURIComponent(code)}`;
         let res = await fetch(endpoint);
@@ -774,13 +809,13 @@
       // Carrega relatos em tempo real dos passageiros para esta linha
       refreshLineReports();
 
-      // Pré-carrega o itinerário em segundo plano (se modo API)
-      if (!isStatic && state.activeDirectionKey) {
+      // Pré-carrega o itinerário em segundo plano (se modo API de BH)
+      if (!isStatic && isBH && state.activeDirectionKey) {
         loadItinerary(state.activeDirectionKey);
       }
     } catch (err) {
       el.detailLineName.textContent = `Linha ${code} não encontrada`;
-      el.scheduleGrid.innerHTML = `<div class="empty-state">Não encontramos a linha <strong>${escapeHtml(code)}</strong> na base da SUMOB/BHTrans. Tente selecionar pela lista.</div>`;
+      el.scheduleGrid.innerHTML = `<div class="empty-state">Não encontramos a linha <strong>${escapeHtml(code)}</strong> na base de <strong>${escapeHtml(getActiveCityObj().name || "Belo Horizonte")}</strong> (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")}). Tente selecionar pela lista.</div>`;
     }
   }
 
@@ -835,7 +870,7 @@
       is_suplementar: route.is_suplementar,
     };
     state.recent = [item, ...state.recent.filter((r) => r.short_name !== item.short_name)].slice(0, 8);
-    saveJSON(STORAGE_RECENT, state.recent);
+    saveJSON(storageKeyForCity(STORAGE_RECENT, state.cityId), state.recent);
   }
 
   function saveStartupLines() {
@@ -847,7 +882,7 @@
       seen.add(code);
       return true;
     });
-    saveJSON(STORAGE_STARTUP_LINES, state.startupLines);
+    saveJSON(storageKeyForCity(STORAGE_STARTUP_LINES, state.cityId), state.startupLines);
     renderStartupLinesBar();
     updateSettingsStartupSummary();
   }
@@ -857,7 +892,7 @@
     if (!code) return;
     if (!state.favorites.includes(code)) {
       state.favorites.unshift(code);
-      saveJSON(STORAGE_FAVS, state.favorites);
+      saveJSON(storageKeyForCity(STORAGE_FAVS, state.cityId), state.favorites);
       updateFavoriteButton();
       renderQuickAccess();
     }
@@ -1032,7 +1067,7 @@
       mode_label: dirObj ? String(dirObj.mode_label || "") : "",
       pc_label: dirObj ? String(dirObj.pc_label || "") : "",
     };
-    saveJSON(STORAGE_FAV_DIRECTIONS, state.favoriteDirections);
+    saveJSON(storageKeyForCity(STORAGE_FAV_DIRECTIONS, state.cityId), state.favoriteDirections);
   }
 
   function resolveSavedFavoriteDirection(shortName, directions) {
@@ -1065,7 +1100,7 @@
       state.favorites.splice(idx, 1);
       if (state.favoriteDirections && state.favoriteDirections[shortName]) {
         delete state.favoriteDirections[shortName];
-        saveJSON(STORAGE_FAV_DIRECTIONS, state.favoriteDirections);
+        saveJSON(storageKeyForCity(STORAGE_FAV_DIRECTIONS, state.cityId), state.favoriteDirections);
       }
       if (state.startupLines.includes(shortName)) {
         unpinStartupLine(shortName);
@@ -1084,7 +1119,7 @@
         saveFavoriteDirection(shortName, state.activeDirectionKey);
       }
     }
-    saveJSON(STORAGE_FAVS, state.favorites);
+    saveJSON(storageKeyForCity(STORAGE_FAVS, state.cityId), state.favorites);
     updateFavoriteButton();
     renderQuickAccess();
     if (added) {
@@ -1460,7 +1495,7 @@
         time_offset_min: Number(stopData.time_offset_min || 0),
       };
     }
-    saveJSON(STORAGE_MY_STOPS, state.myStops);
+    saveJSON(storageKeyForCity(STORAGE_MY_STOPS, state.cityId), state.myStops);
     renderLineHeader();
     if (state.activeTab === "schedule") renderSchedulePanel(false);
     else if (state.activeTab === "itinerary") renderItineraryPanel();
@@ -2001,7 +2036,9 @@
 
     // Atualiza resumo e link oficial do Google Maps Directions
     const gmaps = data.google_maps || {};
-    el.btnOpenGoogleMaps.href = gmaps.directions_url || "https://www.google.com/maps";
+    const activeCity = getActiveCityObj();
+    const hasCoords = Boolean((data.shape && data.shape.length) || (data.stops && data.stops.length));
+    el.btnOpenGoogleMaps.href = gmaps.directions_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((state.lineData && state.lineData.route ? "ônibus " + state.lineData.route.short_name + " " : "") + (activeCity.name || ""))}`;
 
     const firstStop = data.stops && data.stops[0] ? data.stops[0].stop_name : "Início";
     const lastStop = data.stops && data.stops.length ? data.stops[data.stops.length - 1].stop_name : "Fim";
@@ -2164,11 +2201,14 @@
   function renderLeafletRoute(data, focusPoint) {
     if (!window.L) return;
 
+    const cCenter = (getActiveCityObj().center && getActiveCityObj().center.length === 2)
+      ? getActiveCityObj().center
+      : [-19.9191, -43.9386];
     if (!state.leafletMap) {
       state.leafletMap = L.map(el.routeMap, {
         zoomControl: true,
         attributionControl: true,
-      }).setView([-19.9191, -43.9386], 13);
+      }).setView(cCenter, 13);
 
       state.leafletLayers.base = getLeafletTileLayer(state.mapLayer).addTo(state.leafletMap);
       state.leafletLayers.routeGroup = L.layerGroup().addTo(state.leafletMap);
@@ -2179,6 +2219,12 @@
     group.clearLayers();
 
     const coords = data.shape && data.shape.length ? data.shape : (data.stops || []).map((s) => [s.lat, s.lon]);
+    if (coords.length === 0) {
+      state.leafletMap.setView(cCenter, 13);
+      setTimeout(() => state.leafletMap.invalidateSize(), 60);
+      el.mapRouteSummary.innerHTML = `<span>ℹ️ Esta cidade ainda não disponibiliza coordenadas de paradas em dados abertos. Consulte a lista completa de ruas na aba <strong>Itinerário</strong>.</span>`;
+      return;
+    }
     if (coords.length >= 2) {
       // Sombra da linha para contraste nítido
       L.polyline(coords, {
@@ -2547,6 +2593,11 @@
 
   function startMyStopLiveGps(myStop) {
     stopMyStopGpsPolling();
+    if (!getActiveCityObj().has_realtime_gps) {
+      const slot = $("my-stop-live-gps-slot");
+      if (slot) slot.innerHTML = "";
+      return;
+    }
     ensureLiveVisibilityListener();
     if (!state.lineData || !myStop || state.currentView !== "line") return;
     const route = state.lineData.route;
@@ -2581,6 +2632,7 @@
 
   function startLiveBusPolling() {
     stopLiveBusPolling(false);
+    if (!getActiveCityObj().has_realtime_gps) return;
     ensureLiveVisibilityListener();
     if (!state.liveBusEnabled || state.currentView !== "line" || state.activeTab !== "map") return;
     fetchAndRenderLiveBuses(false);
@@ -2595,7 +2647,7 @@
   }
 
   function toggleLiveBusGps() {
-    if (!state.lineData) return;
+    if (!state.lineData || !getActiveCityObj().has_realtime_gps) return;
     state.liveBusEnabled = !state.liveBusEnabled;
     if (el.btnLiveBusGps) el.btnLiveBusGps.classList.toggle("active", state.liveBusEnabled);
     if (state.liveBusEnabled) {
@@ -2712,7 +2764,7 @@
         ? `<br/><span style="color:#047857;font-weight:700;">✓ Atualização silenciosa ativa (horários mais recentes em cache offline)</span>`
         : "";
     el.settingsFeedInfo.innerHTML = `
-      Fonte: <strong>SUMOB / BHTrans (Prefeitura de BH)</strong><br/>
+      Fonte: <strong>${escapeHtml(getActiveCityObj().agency || "SUMOB / BHTrans")} (${escapeHtml(getActiveCityObj().label || "Belo Horizonte (MG)")})</strong><br/>
       Versão do quadro: <strong>${verDate}</strong> • <strong>${routesCount}</strong> linhas • <strong>${depCount}</strong> horários indexados.${liveNote}
     `;
   }
@@ -3397,7 +3449,7 @@
     // Favorita automaticamente a linha se ainda não estiver nos favoritos
     if (!state.favorites.includes(info.routeCode)) {
       state.favorites.unshift(info.routeCode);
-      saveJSON(STORAGE_FAVS, state.favorites);
+      saveJSON(storageKeyForCity(STORAGE_FAVS, state.cityId), state.favorites);
       updateFavoriteButton();
     }
 
@@ -3417,7 +3469,7 @@
     };
 
     state.alarms.unshift(alarmObj);
-    saveJSON(STORAGE_ALARMS, state.alarms);
+    saveJSON(storageKeyForCity(STORAGE_ALARMS, state.cityId), state.alarms);
     updateAlarmHeaderBadge();
     renderAlarmsList();
 
@@ -3447,7 +3499,7 @@
 
   function deleteAlarm(alarmId) {
     state.alarms = state.alarms.filter((a) => a.id !== alarmId);
-    saveJSON(STORAGE_ALARMS, state.alarms);
+    saveJSON(storageKeyForCity(STORAGE_ALARMS, state.cityId), state.alarms);
     if (hasNativeAndroidAlarm() && typeof window.MeuBusaoAlarm.cancelAlarm === "function") {
       try {
         window.MeuBusaoAlarm.cancelAlarm(alarmId);
@@ -3816,7 +3868,7 @@
     if (routeGeocodeTimer) clearTimeout(routeGeocodeTimer);
     if (String(rawValue || "").trim().length >= 4 && window.MEUBUSAO_GEO) {
       routeGeocodeTimer = setTimeout(async () => {
-        const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(rawValue);
+        const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(rawValue, state.cityId);
         if (!remote.length) return;
         const inputEl = field === "origin" ? el.routeOriginInput : el.routeDestInput;
         if (!inputEl || inputEl.value !== rawValue) return;
@@ -3851,7 +3903,7 @@
       return picked;
     }
     if (window.MEUBUSAO_GEO) {
-      const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(raw);
+      const remote = await window.MEUBUSAO_GEO.geocodeAddressBH(raw, state.cityId);
       if (remote.length > 0) {
         const picked = remote[0];
         if (field === "origin") state.routeOrigin = picked;
@@ -3900,7 +3952,7 @@
       el.btnPlanRoute.disabled = true;
       el.btnPlanRoute.textContent = "Calculando melhores linhas...";
     }
-    el.routeResults.innerHTML = `<div class="loading-box">Analisando 326 linhas e 9.757 pontos oficiais da SUMOB/BHTrans...</div>`;
+    el.routeResults.innerHTML = `<div class="loading-box">Analisando linhas e pontos de ${escapeHtml(getActiveCityObj().name || "Belo Horizonte")} (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")})...</div>`;
 
     try {
       await Promise.all([loadExploreData().catch(() => null), loadStopsIndex()]);
@@ -4053,8 +4105,8 @@
       if (!stops.length) {
         el.nearbyResults.innerHTML = `
           <div class="empty-state">
-            Nenhum ponto de ônibus da SUMOB/BHTrans encontrado em um raio de <strong>${radiusTxt}</strong> de <strong>${escapeHtml(locationLabel)}</strong>.<br/>
-            <small>Experimente aumentar o raio (até <strong>1 km</strong>) acima ou testar um ponto em Belo Horizonte.</small>
+            Nenhum ponto de ônibus de <strong>${escapeHtml(getActiveCityObj().name || "Belo Horizonte")}</strong> encontrado em um raio de <strong>${radiusTxt}</strong> de <strong>${escapeHtml(locationLabel)}</strong>.<br/>
+            <small>Experimente aumentar o raio (até <strong>1 km</strong>) acima ou buscar outro endereço.</small>
           </div>
         `;
         return;
@@ -4431,8 +4483,43 @@
 
   function applyActiveCityUI() {
     const city = getActiveCityObj();
+    const isBH = city.id === "bh";
     if (el.headerCitySubtitle) {
-      el.headerCitySubtitle.textContent = `${city.id.toUpperCase()} • ${city.agency}`;
+      el.headerCitySubtitle.textContent = `${city.name} • ${city.agency} ▾`;
+    }
+    if (el.searchInput) {
+      el.searchInput.placeholder = isBH
+        ? "Digite a linha ou bairro (ex: 5102, Savassi, Barreiro)..."
+        : `Buscar linha ou bairro em ${city.name}...`;
+    }
+    const heroP = document.querySelector(".hero-compact p");
+    if (heroP) {
+      heroP.textContent = city.has_realtime_gps
+        ? `Horários oficiais (${city.agency}) com próximo ônibus agora, GPS em tempo real, seu ponto, alarmes e trajeto no mapa.`
+        : city.has_stops_index !== false
+          ? `Horários oficiais (${city.agency}) com próximo ônibus agora, seu ponto, alarmes, mapa do itinerário e relatos dos passageiros.`
+          : `Horários oficiais (${city.agency}) com próximo ônibus agora, itinerário por ruas, alarmes e relatos dos passageiros.`;
+    }
+    // Adapta barra de navegação conforme recursos da cidade
+    const navExplore = document.querySelector('[data-app-mode="explore"]');
+    const navRoute = document.querySelector('[data-app-mode="route"]');
+    const navNearby = document.querySelector('[data-app-mode="nearby"]');
+    if (navExplore) navExplore.classList.toggle("hidden", city.has_explore === false);
+    if (navRoute) navRoute.classList.toggle("hidden", city.has_stops_index === false);
+    if (navNearby) navNearby.classList.toggle("hidden", city.has_stops_index === false);
+    // Adapta filtros MOVE / Suplementar (exclusivos de BH)
+    document.querySelectorAll('.filter-pill[data-cat="move"], .filter-pill[data-cat="suplementar"]').forEach((btn) => {
+      btn.classList.toggle("hidden", !isBH);
+    });
+    if (!isBH && (state.category === "move" || state.category === "suplementar")) {
+      state.category = "all";
+      document.querySelectorAll(".filter-pill").forEach((b) => b.classList.toggle("active", b.dataset.cat === "all"));
+    }
+    if (el.btnLiveBusGps) {
+      el.btnLiveBusGps.classList.toggle("hidden", !city.has_realtime_gps);
+    }
+    if (!city.has_realtime_gps && el.liveBusStatus) {
+      el.liveBusStatus.classList.add("hidden");
     }
     if (el.settingsCitySummary) {
       el.settingsCitySummary.innerHTML = `Cidade atual: <strong>${escapeHtml(city.label)}</strong> — ${escapeHtml(city.agency)}.`;
@@ -4464,6 +4551,7 @@
     const chosenId = saved && list.some((c) => c.id === saved && c.status === "active") ? saved : "bh";
     state.cityId = chosenId;
     state.activeCity = list.find((c) => c.id === chosenId) || v2.DEFAULT_BH_CITY;
+    loadCityScopedUserState(chosenId);
     applyActiveCityUI();
 
     // No primeiro acesso de um usuário novo (sem cidade salva e sem favoritos/linhas iniciais prévias),
@@ -4492,11 +4580,16 @@
           : isActive
             ? `<span class="city-status-pill active">Selecionar</span>`
             : `<span class="city-status-pill soon">Em breve</span>`;
+        const sourceHint = c.bundled
+          ? "Base offline embutida"
+          : isActive
+            ? (c.has_stops_index !== false ? "Download sob demanda • Horários e Mapa" : "Download sob demanda • Horários e Ruas")
+            : "Em breve";
         return `
           <button class="city-option-card ${isCurrent ? "is-active" : ""} ${!isActive ? "is-soon" : ""}" type="button" data-city-pick="${escapeHtml(c.id)}" ${!isActive ? "disabled" : ""}>
             <span>
               <span class="city-option-name">📍 ${escapeHtml(c.label)}</span>
-              <span class="city-option-agency">${escapeHtml(c.agency)}${c.bundled ? " • Base offline embutida" : " • Download sob demanda na v2.x"}</span>
+              <span class="city-option-agency">${escapeHtml(c.agency)} • ${sourceHint}</span>
             </span>
             ${pillHtml}
           </button>
@@ -4504,6 +4597,44 @@
       })
       .join("");
     el.cityModal.classList.remove("hidden");
+  }
+
+  async function switchCity(cityObj) {
+    if (!cityObj || !cityObj.id) return;
+    stopLiveBusPolling(true);
+    state.cityId = cityObj.id;
+    state.activeCity = cityObj;
+    if (window.MEUBUSAO_V2) window.MEUBUSAO_V2.saveCityId(cityObj.id);
+    state.allLines = [];
+    state.lineData = null;
+    state.itineraryCache = {};
+    state.stopsIndex = null;
+    state.stopsCatalog = null;
+    state.exploreData = null;
+    state.newsData = null;
+    state.urgentNewsDismissed = false;
+    state.lineReports = null;
+    state.liveVehiclesCache = null;
+    state._initialStatus = null;
+    state.routeOrigin = null;
+    state.routeDest = null;
+    state.searchQuery = "";
+    if (el.searchInput) el.searchInput.value = "";
+    loadCityScopedUserState(cityObj.id);
+    updateAlarmHeaderBadge();
+    applyActiveCityUI();
+    closeCityModal();
+    if (state.leafletMap) {
+      try { state.leafletMap.remove(); } catch {}
+      state.leafletMap = null;
+      state.leafletLayers = { base: null, routeGroup: null, liveBusGroup: null };
+    }
+    showBrowserView(false);
+    if (el.linesList) {
+      el.linesList.innerHTML = `<div class="loading-box">Carregando linhas de ${escapeHtml(cityObj.name)} (${escapeHtml(cityObj.agency)})...</div>`;
+    }
+    await Promise.all([fetchStatus(), fetchAllLines()]);
+    loadAndRenderNews(false).catch(() => null);
   }
 
   function closeCityModal() {
@@ -4990,19 +5121,28 @@
         if (e.target === el.cityModal) closeCityModal();
       });
     }
+    if (el.headerCitySubtitle) {
+      el.headerCitySubtitle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openCityModal();
+      });
+      el.headerCitySubtitle.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          openCityModal();
+        }
+      });
+    }
     if (el.cityListContainer) {
-      el.cityListContainer.addEventListener("click", (e) => {
+      el.cityListContainer.addEventListener("click", async (e) => {
         const btn = e.target.closest("[data-city-pick]");
         if (!btn || btn.disabled) return;
         const pickedId = btn.dataset.cityPick;
         const list = (state.citiesRegistry && state.citiesRegistry.cities) || [];
         const found = list.find((c) => c.id === pickedId && c.status === "active");
         if (!found) return;
-        state.cityId = found.id;
-        state.activeCity = found;
-        if (window.MEUBUSAO_V2) window.MEUBUSAO_V2.saveCityId(found.id);
-        applyActiveCityUI();
-        closeCityModal();
+        await switchCity(found);
       });
     }
   }
@@ -5021,13 +5161,15 @@
     updateAlarmHeaderBadge();
     startLiveTimers();
     setInterval(checkWebAlarmsTick, 10000);
-    await Promise.all([fetchStatus(), fetchAllLines(), initCities()]);
+    await initCities();
+    updateAlarmHeaderBadge();
+    await Promise.all([fetchStatus(), fetchAllLines()]);
 
     // Carrega notícias oficiais em segundo plano para exibir alerta urgente no topo se houver
     loadAndRenderNews(false).catch(() => null);
 
     // Atualização silenciosa em segundo plano (Android/Estático) sem travar a abertura do app
-    if (state.staticMode && window.MEUBUSAO_LIVE_SYNC) {
+    if (state.staticMode && state.cityId === "bh" && window.MEUBUSAO_LIVE_SYNC) {
       const localVer = state.serverMeta && state.serverMeta.feed_version;
       window.MEUBUSAO_LIVE_SYNC.checkSilentUpdate(localVer, false).then(async (res) => {
         if (res && res.updated) {

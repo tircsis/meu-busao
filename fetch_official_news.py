@@ -202,16 +202,146 @@ def scrape_pbh_transit_news(timeout: int = 8):
     return items
 
 
+MG_CITY_NEWS_META = {
+    "contagem": {
+        "source_name": "TransCon / Prefeitura de Contagem",
+        "source_url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/",
+        "fallback": [
+            {
+                "id": "contagem-transcon-quadro-oficial",
+                "title": "Consulta oficial de horários, itinerários e rede SIM da TransCon Contagem",
+                "summary": "Acompanhe alterações operacionais, quadros de horários municipais e canais de atendimento pelo telefone 118 (opção 02) ou portal da TransCon.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Portal TransCon",
+                "source": "TransCon / Contagem",
+                "url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "contagem-transcon-ouvidoria",
+                "title": "Canal oficial SigaBus e Ouvidoria para sugestões e reclamações em Contagem",
+                "summary": "Registre ocorrências sobre cumprimento de horários, atendimento ou condições da frota diretamente junto à TransCon.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Portal TransCon",
+                "source": "TransCon / Contagem",
+                "url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1009/sigabus/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "juizdefora": {
+        "source_name": "SMU / Prefeitura de Juiz de Fora",
+        "source_url": "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html",
+        "fallback": [
+            {
+                "id": "jf-smu-horarios-itinerarios",
+                "title": "Portal oficial JFÔnibus — Horários e itinerários do transporte coletivo de Juiz de Fora",
+                "summary": "Consulte comunicados sobre alterações de quadros de horários, linhas semiexpressas rurais e reforços programados pela SMU.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Portal PJF / SMU",
+                "source": "SMU / PJF",
+                "url": "https://www.pjf.mg.gov.br/onibus/itinerario/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "jf-smu-atendimento",
+                "title": "Canais oficiais de atendimento e fiscalização da Secretaria de Mobilidade Urbana (SMU)",
+                "summary": "Em caso de atraso, falha de atendimento ou dúvida operacional, acione a Supervisão de Monitoramento do Transporte da PJF.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Portal PJF / SMU",
+                "source": "SMU / PJF",
+                "url": "https://www.pjf.mg.gov.br/secretarias/smu/atendimento.php",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "betim": {
+        "source_name": "ECOS / Prefeitura de Betim",
+        "source_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+        "fallback": [
+            {
+                "id": "betim-ecos-horarios",
+                "title": "Acompanhe avisos operacionais e horários oficiais do transporte público de Betim",
+                "summary": "Informações atualizadas sobre linhas municipais convencionais e de baixa capacidade geridas pela ECOS / Prefeitura de Betim.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Prefeitura de Betim",
+                "source": "ECOS / Betim",
+                "url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "betim-ouvidoria",
+                "title": "Ouvidoria Municipal de Betim — Registre sugestões ou reclamações sobre as linhas",
+                "summary": "Manifestações oficiais sobre o sistema coletivo municipal podem ser registradas diretamente no portal da Prefeitura de Betim.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Prefeitura de Betim",
+                "source": "ECOS / Betim",
+                "url": "https://www.betim.mg.gov.br/ouvidoria",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "montesclaros": {
+        "source_name": "MCTrans / MocBus",
+        "source_url": "https://www.mctransonline.com.br/",
+        "fallback": [
+            {
+                "id": "moc-mctrans-avisos",
+                "title": "MCTrans — Avisos oficiais e alterações do transporte coletivo de Montes Claros",
+                "summary": "Consulte informações de fiscalização, horários em feriados e comunicados operacionais no portal oficial da MCTrans.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Portal MCTrans",
+                "source": "MCTrans",
+                "url": "https://www.mctransonline.com.br/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "moc-mocbus-consulta",
+                "title": "Consórcio MocBus — Quadros de horários e integração por linhas",
+                "summary": "Horários oficiais de dias úteis, sábados e domingos/feriados e regras de integração do transporte urbano de Montes Claros.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Consórcio MocBus",
+                "source": "MocBus",
+                "url": "https://www.mocbus.com.br/index.php/consulta-por-linhas",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+}
+
+
 def fetch_official_news(city_id: str = "bh"):
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    if city_id != "bh":
+    city_key = (city_id or "bh").strip().lower()
+    if city_key != "bh":
+        meta = MG_CITY_NEWS_META.get(city_key)
+        if not meta:
+            return {
+                "city_id": city_key,
+                "source_name": "Portal Oficial de Mobilidade",
+                "source_url": "",
+                "fetched_at": now_iso,
+                "live": False,
+                "urgent_count": 0,
+                "items": [],
+            }
+        items = list(meta["fallback"])
         return {
-            "city_id": city_id,
-            "source_name": "Portal Oficial de Mobilidade",
-            "source_url": "",
+            "city_id": city_key,
+            "source_name": meta["source_name"],
+            "source_url": meta["source_url"],
             "fetched_at": now_iso,
             "live": False,
-            "items": [],
+            "urgent_count": sum(1 for i in items if i.get("urgent")),
+            "items": items,
         }
 
     live = False

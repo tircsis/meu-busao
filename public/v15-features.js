@@ -51,18 +51,16 @@
     return `${m}-${d}`;
   }
 
-  function getBHHolidayMap(year) {
+  function getNationalHolidayMap(year) {
     const map = {
       "01-01": "Confraternização Universal",
       "04-21": "Tiradentes",
       "05-01": "Dia do Trabalho",
-      "08-15": "Assunção de Nossa Senhora (Feriado em BH)",
       "09-07": "Independência do Brasil",
       "10-12": "Nossa Senhora Aparecida",
       "11-02": "Finados",
       "11-15": "Proclamação da República",
       "11-20": "Dia da Consciência Negra",
-      "12-08": "Imaculada Conceição (Feriado em BH)",
       "12-25": "Natal",
     };
 
@@ -74,15 +72,45 @@
     return map;
   }
 
+  function getBHHolidayMap(year) {
+    const map = getNationalHolidayMap(year);
+    map["08-15"] = "Assunção de Nossa Senhora (Feriado em BH)";
+    map["12-08"] = "Imaculada Conceição (Feriado em BH)";
+    return map;
+  }
+
+  function getCityHolidayMap(year, cityObj) {
+    if (!cityObj || !cityObj.id || cityObj.id === "bh") {
+      return getBHHolidayMap(year);
+    }
+    const map = getNationalHolidayMap(year);
+    const mun = Array.isArray(cityObj.municipal_holidays) ? cityObj.municipal_holidays : [];
+    for (let i = 0; i < mun.length; i++) {
+      const h = mun[i];
+      if (h && h.mmdd && h.name) {
+        map[String(h.mmdd).trim()] = String(h.name).trim();
+      }
+    }
+    return map;
+  }
+
   function getBHHolidayForDateParts(year, month, day) {
     const key = `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const map = getBHHolidayMap(year);
     return map[key] || null;
   }
 
+  function getCityHolidayForDateParts(year, month, day, cityObj) {
+    const key = `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const map = getCityHolidayMap(year, cityObj);
+    return map[key] || null;
+  }
+
   window.MEUBUSAO_HOLIDAYS = {
     getBHHolidayForDateParts,
     getBHHolidayMap,
+    getCityHolidayForDateParts,
+    getCityHolidayMap,
   };
 
   /* ------------------------------------------------------------------------
@@ -160,16 +188,42 @@
   }
 
   async function fetchStaticWithLiveFallback(relPath) {
+    const cleanRel = String(relPath || "").replace(/^\/+/, "");
+    // 0. Pacotes de cidades sob demanda (não embutidos no APK Android)
+    if (cleanRel.startsWith("cities/")) {
+      const cachedCity = await readFromLiveCache(cleanRel);
+      if (cachedCity) return cachedCity;
+      try {
+        const localRes = await fetch(`./data/${cleanRel}`);
+        if (localRes.ok) {
+          const json = await localRes.json();
+          writeToLiveCache(cleanRel, json);
+          return json;
+        }
+      } catch {
+        // segue para download remoto (APK Android)
+      }
+      if (navigator.onLine) {
+        const r = await fetchWithTimeout(`${REMOTE_DATA_BASE}/${cleanRel}`, 10000);
+        if (r.status === 404) throw new Error("NOT_FOUND");
+        if (!r.ok) throw new Error(`HTTP_${r.status}`);
+        const json = await r.json();
+        writeToLiveCache(cleanRel, json);
+        return json;
+      }
+      throw new Error("OFFLINE_CITY");
+    }
+
     // 1. Se há base remota mais recente ativa, tenta Cache primeiro, depois remoto, depois local offline
     if (liveSyncState.usingRemote) {
-      const cached = await readFromLiveCache(relPath);
+      const cached = await readFromLiveCache(cleanRel);
       if (cached) return cached;
       if (navigator.onLine) {
         try {
-          const r = await fetchWithTimeout(`${REMOTE_DATA_BASE}/${relPath}`, 6000);
+          const r = await fetchWithTimeout(`${REMOTE_DATA_BASE}/${cleanRel}`, 6000);
           if (r.ok) {
             const json = await r.json();
-            writeToLiveCache(relPath, json);
+            writeToLiveCache(cleanRel, json);
             return json;
           }
         } catch {
@@ -178,7 +232,8 @@
       }
     }
     // 2. Fallback padrão: pacote local embutido no APK ou servidor estático atual
-    const localRes = await fetch(`./data/${relPath}`);
+    const localRes = await fetch(`./data/${cleanRel}`);
+    if (localRes.status === 404) throw new Error("NOT_FOUND");
     if (!localRes.ok) throw new Error(`HTTP_${localRes.status}`);
     return await localRes.json();
   }
@@ -706,15 +761,25 @@
    * 2. Proxy compartilhado Cloudflare Edge + D1 (evita limite de 1 req/s do Nominatim)
    * 3. Fallback direto Nominatim OSM
    */
-  async function geocodeAddressBH(query) {
+  const CITY_FALLBACK_GEO = {
+    bh: { name: "Belo Horizonte", viewbox: "-44.07,-19.77,-43.85,-20.06" },
+    contagem: { name: "Contagem", viewbox: "-44.18,-19.80,-43.96,-20.02" },
+    juizdefora: { name: "Juiz de Fora", viewbox: "-43.48,-21.64,-43.24,-21.86" },
+    betim: { name: "Betim", viewbox: "-44.32,-19.86,-44.07,-20.07" },
+    montesclaros: { name: "Montes Claros", viewbox: "-43.96,-16.64,-43.76,-16.82" },
+  };
+
+  async function geocodeAddressBH(query, cityId = "bh") {
     const q = String(query || "").trim();
     if (q.length < 3) return [];
-    const normKey = q
+    const cid = String(cityId || "bh").toLowerCase();
+    const normRaw = q
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .replace(/\s+/g, " ")
       .slice(0, 80);
+    const normKey = cid === "bh" ? normRaw : `${cid}:${normRaw}`;
 
     const localHit = readLocalGeoCache(normKey);
     if (localHit) return localHit;
@@ -727,7 +792,7 @@
     if (cloudBase) {
       try {
         const edgeRes = await fetchWithTimeout(
-          `${cloudBase}/v2/geocode?city=bh&q=${encodeURIComponent(q)}`,
+          `${cloudBase}/v2/geocode?city=${encodeURIComponent(cid)}&q=${encodeURIComponent(q)}`,
           4000
         );
         if (edgeRes.ok) {
@@ -743,10 +808,11 @@
     }
 
     // Camada 3: Fallback direto Nominatim OSM
+    const geo = CITY_FALLBACK_GEO[cid] || CITY_FALLBACK_GEO.bh;
     try {
       const url =
         `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
-        `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(q + ", Belo Horizonte, MG")}`;
+        `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(q + ", " + geo.name + ", MG")}`;
       const res = await fetchWithTimeout(url, 4500);
       if (!res.ok) return [];
       const arr = await res.json();
@@ -754,7 +820,7 @@
       const mapped = arr
         .map((item) => ({
           label: (item.display_name || "").split(",").slice(0, 3).join(", "),
-          sub: "Endereço em Belo Horizonte",
+          sub: `Endereço em ${geo.name}`,
           lat: parseFloat(item.lat),
           lon: parseFloat(item.lon),
           kind: "address",

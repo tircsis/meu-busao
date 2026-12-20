@@ -279,6 +279,29 @@ class MeuBusaoHandler(BaseHTTPRequestHandler):
             self.handle_line_detail(short_name)
             return
 
+        if path.startswith("/data/cities/"):
+            rel_city = urllib.parse.unquote(path[len("/data/cities/"):]).lstrip("/").replace("\\", "/")
+            abs_cities = os.path.abspath(os.path.join(BASE_DIR, "dist", "data", "cities"))
+            safe_path = os.path.abspath(os.path.normpath(os.path.join(abs_cities, rel_city)))
+            if os.path.commonpath([abs_cities, safe_path]) != abs_cities or not os.path.isfile(safe_path):
+                self.send_error(HTTPStatus.NOT_FOUND, "Arquivo de cidade não encontrado")
+                return
+            ctype, _ = mimetypes.guess_type(safe_path)
+            if not ctype:
+                ctype = "application/json"
+            if ctype.startswith("text/") or ctype == "application/json":
+                ctype += "; charset=utf-8"
+            with open(safe_path, "rb") as f:
+                data = f.read()
+            self.send_response(HTTPStatus.OK)
+            self.send_security_headers()
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
         if path == "/" or path == "":
             self.send_static_file("index.html")
             return

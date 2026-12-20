@@ -503,9 +503,12 @@
   }
 
   async function loadOfficialNews(cityId, isStaticMode, fetchStaticJSON, forceRefresh = false) {
+    const cid = String(cityId || "bh").toLowerCase();
+    const newsRelPath = cid === "bh" ? "news_bh.json" : `cities/${cid}/news_${cid}.json`;
+
     // 1. Cache local de 15 min (evita chamadas repetidas ao abrir e fechar o app)
     if (!forceRefresh) {
-      const cached = readCachedNews(cityId);
+      const cached = readCachedNews(cid);
       if (cached) return cached;
     }
 
@@ -517,14 +520,14 @@
         try {
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
-          const cdnRes = await fetch(`${STATIC_CDN_DATA_BASE}/news_${encodeURIComponent(cityId)}.json`, {
+          const cdnRes = await fetch(`${STATIC_CDN_DATA_BASE}/${newsRelPath}`, {
             signal: ctrl ? ctrl.signal : undefined,
           });
           if (timer) clearTimeout(timer);
           if (cdnRes.ok) {
             const cdnData = await cdnRes.json();
             if (cdnData && Array.isArray(cdnData.items) && cdnData.items.length > 0) {
-              writeCachedNews(cityId, cdnData);
+              writeCachedNews(cid, cdnData);
               return cdnData;
             }
           }
@@ -535,15 +538,15 @@
     }
 
     // 3. Atualização manual (forceRefresh) ou servidor local ou fallback do CDN -> chama Worker / servidor
-    if (api.base) {
+    if (api.base && cid === "bh") {
       try {
-        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cityId)}`, {
+        const res = await fetch(`${api.base}/news?city=${encodeURIComponent(cid)}`, {
           cache: forceRefresh ? "no-store" : "default",
         });
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.items) && data.items.length > 0) {
-            writeCachedNews(cityId, data);
+            writeCachedNews(cid, data);
             return data;
           }
         }
@@ -552,20 +555,32 @@
       }
     }
 
-    // 4. Fallback offline: arquivo embutido no APK/site
+    // 4. Fallback offline: arquivo embutido no APK/site ou download sob demanda de cidade
     try {
-      const staticData = await fetchStaticJSON(`news_${cityId}.json`);
+      const staticData = await fetchStaticJSON(newsRelPath);
       if (staticData && Array.isArray(staticData.items) && staticData.items.length > 0) {
+        writeCachedNews(cid, staticData);
         return staticData;
       }
     } catch {
       // ignore
     }
 
+    if (cid === "bh") {
+      return {
+        city_id: "bh",
+        source_name: "PBH / SUMOB / BHTrans",
+        source_url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
+        live: false,
+        urgent_count: 0,
+        items: [],
+      };
+    }
+
     return {
-      city_id: cityId,
-      source_name: "PBH / SUMOB / BHTrans",
-      source_url: "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
+      city_id: cid,
+      source_name: "Portal Oficial de Mobilidade",
+      source_url: "",
       live: false,
       urgent_count: 0,
       items: [],

@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "default_city": "bh",
   "cities": [
     {
@@ -13,7 +13,7 @@
       "timezone": "America/Sao_Paulo",
       "center": [-19.9191, -43.9386],
       "data_base": "./data",
-      "remote_data_base": "https://tircsis.github.io/meu-busao/data",
+      "remote_data_base": "https://meubusao.app/data",
       "official_portal_url": "https://portalsumob.pbh.gov.br/quadrodehorario",
       "complaint_label": "Registrar reclamação ou sugestão (PBH / SUMOB)",
       "complaint_url": "https://servicos.pbh.gov.br/",
@@ -23,9 +23,167 @@
       "news_source_url": "https://prefeitura.pbh.gov.br/noticias/transporte-e-transito",
       "has_realtime_gps": true,
       "has_explore": true,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
         { "mmdd": "12-08", "name": "Imaculada Conceição (Feriado em BH)" }
+      ]
+    },
+    {
+      "id": "contagem",
+      "name": "Contagem",
+      "state": "MG",
+      "label": "Contagem (MG)",
+      "status": "active",
+      "bundled": false,
+      "agency": "TransCon",
+      "timezone": "America/Sao_Paulo",
+      "center": [-19.9320, -44.0539],
+      "data_base": "./data/cities/contagem",
+      "remote_data_base": "https://meubusao.app/data/cities/contagem",
+      "official_portal_url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/",
+      "complaint_label": "Registrar reclamação ou sugestão (TransCon / 118)",
+      "complaint_url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1009/sigabus/",
+      "ombudsman_label": "Ouvidoria Contagem (156)",
+      "ombudsman_url": "https://portal.contagem.mg.gov.br/ouvidoria",
+      "news_source_name": "TransCon / Prefeitura de Contagem",
+      "news_source_url": "https://www.transcon.contagem.mg.gov.br/portal/noticias",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        { "mmdd": "08-30", "name": "Aniversário de Contagem" },
+        { "mmdd": "11-08", "name": "Nossa Senhora da Conceição (Contagem)" }
+      ]
+    },
+    {
+      "id": "juizdefora",
+      "name": "Juiz de Fora",
+      "state": "MG",
+      "label": "Juiz de Fora (MG)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SMU / Via JF",
+      "timezone": "America/Sao_Paulo",
+      "center": [-21.7642, -43.3503],
+      "data_base": "./data/cities/juizdefora",
+      "remote_data_base": "https://meubusao.app/data/cities/juizdefora",
+      "official_portal_url": "https://www.pjf.mg.gov.br/onibus/itinerario/",
+      "complaint_label": "Registrar reclamação ou sugestão (SMU / PJF)",
+      "complaint_url": "https://www.pjf.mg.gov.br/secretarias/smu/atendimento.php",
+      "ombudsman_label": "Ouvidoria PJF",
+      "ombudsman_url": "https://www.pjf.mg.gov.br/ouvidoria/",
+      "news_source_name": "SMU / Prefeitura de Juiz de Fora",
+      "news_source_url": "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        { "mmdd": "06-13", "name": "Santo Antônio (Padroeiro de Juiz de Fora)" }
+      ]
+    },
+    {
+      "id": "betim",
+      "name": "Betim",
+      "state": "MG",
+      "label": "Betim (MG)",
+      "status": "active",
+      "bundled": false,
+      "agency": "ECOS / Prefeitura de Betim",
+      "timezone": "America/Sao_Paulo",
+      "center": [-19.9678, -44.1983],
+      "data_base": "./data/cities/betim",
+      "remote_data_base": "https://meubusao.app/data/cities/betim",
+      "official_portal_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+      "complaint_label": "Registrar reclamação ou sugestão (ECOS / Betim)",
+      "complaint_url": "https://www.betim.mg.gov.br/ouvidoria",
+      "ombudsman_label": "Ouvidoria Betim",
+      "ombudsman_url": "https://www.betim.mg.gov.br/ouvidoria",
+      "news_source_name": "ECOS / Prefeitura de Betim",
+      "news_source_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        { "mmdd": "07-16", "name": "Nossa Senhora do Carmo (Padroeira de Betim)" },
+        { "mmdd": "12-17", "name": "Aniversário de Betim" }
+      ]
+    },
+    {
+      "id": "montesclaros",
+      "name": "Montes Claros",
+      "state": "MG",
+      "label": "Montes Claros (MG)",
+      "status": "active",
+      "bundled": false,
+      "agency": "MCTrans / MocBus",
+      "timezone": "America/Sao_Paulo",
+      "center": [-16.7350, -43.8617],
+      "data_base": "./data/cities/montesclaros",
+      "remote_data_base": "https://meubusao.app/data/cities/montesclaros",
+      "official_portal_url": "https://www.mocbus.com.br/index.php/consulta-por-linhas",
+      "complaint_label": "Registrar reclamação ou sugestão (MCTrans)",
+      "complaint_url": "https://mctransonline.1doc.com.br/atendimento",
+      "ombudsman_label": "Ouvidoria MCTrans",
+      "ombudsman_url": "https://www.mctransonline.com.br/",
+      "news_source_name": "MCTrans / MocBus",
+      "news_source_url": "https://www.mctransonline.com.br/",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": false,
+      "municipal_holidays": [
+        { "mmdd": "07-03", "name": "Aniversário de Montes Claros" }
+      ]
+    },
+    {
+      "id": "uberlandia",
+      "name": "Uberlândia",
+      "state": "MG",
+      "label": "Uberlândia (MG)",
+      "status": "coming_soon",
+      "bundled": false,
+      "agency": "SETTRAN / SIT",
+      "timezone": "America/Sao_Paulo",
+      "center": [-18.9186, -48.2772],
+      "data_base": "./data/cities/uberlandia",
+      "official_portal_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/transporte-publico/",
+      "complaint_label": "Registrar reclamação ou sugestão (SETTRAN / 118)",
+      "complaint_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/servicos-e-consultas/",
+      "ombudsman_label": "Ouvidoria Uberlândia",
+      "ombudsman_url": "https://www.uberlandia.mg.gov.br/ouvidoria/",
+      "news_source_name": "SETTRAN / Prefeitura de Uberlândia",
+      "news_source_url": "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": false,
+      "municipal_holidays": [
+        { "mmdd": "08-15", "name": "Nossa Senhora da Abadia (Uberlândia)" },
+        { "mmdd": "08-31", "name": "Aniversário de Uberlândia" }
+      ]
+    },
+    {
+      "id": "ribeiraodasneves",
+      "name": "Ribeirão das Neves",
+      "state": "MG",
+      "label": "Ribeirão das Neves (MG)",
+      "status": "coming_soon",
+      "bundled": false,
+      "agency": "SEINFRA / DER-MG (RMBH)",
+      "timezone": "America/Sao_Paulo",
+      "center": [-19.7669, -44.0867],
+      "data_base": "./data/cities/ribeiraodasneves",
+      "official_portal_url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
+      "complaint_label": "Registrar reclamação ou sugestão (DER-MG / 162)",
+      "complaint_url": "https://www.der.mg.gov.br/institucional/legislacao/13-servicos/1311-obter-informacoes-sobre-transporte-coletivo-metropolitano",
+      "ombudsman_label": "Ouvidoria MG (162)",
+      "ombudsman_url": "https://www.ouvidoriageral.mg.gov.br/",
+      "news_source_name": "DER-MG / Prefeitura de Rib. das Neves",
+      "news_source_url": "https://www.der.mg.gov.br/",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": false,
+      "municipal_holidays": [
+        { "mmdd": "12-12", "name": "Aniversário de Ribeirão das Neves" }
       ]
     },
     {
@@ -48,6 +206,7 @@
       "news_source_url": "https://www.sptrans.com.br/noticias/",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "01-25", "name": "Aniversário de São Paulo" }
       ]
@@ -72,6 +231,7 @@
       "news_source_url": "https://prefeitura.rio/noticias/",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "01-20", "name": "Dia de São Sebastião (Rio)" },
         { "mmdd": "04-23", "name": "Dia de São Jorge (RJ)" }
@@ -97,6 +257,7 @@
       "news_source_url": "https://ceturb.es.gov.br/noticias",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "09-08", "name": "Nossa Senhora da Vitória (Vitória)" }
       ]
@@ -121,6 +282,7 @@
       "news_source_url": "https://www.curitiba.pr.gov.br/noticias",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "09-08", "name": "Nossa Senhora da Luz dos Pinhais (Curitiba)" }
       ]
@@ -145,6 +307,7 @@
       "news_source_url": "https://prefeitura.poa.br/eptc/noticias",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "02-02", "name": "Nossa Senhora dos Navegantes (Porto Alegre)" },
         { "mmdd": "09-20", "name": "Revolução Farroupilha (RS)" }
@@ -170,6 +333,7 @@
       "news_source_url": "https://www.semob.df.gov.br/category/noticias/",
       "has_realtime_gps": true,
       "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "11-30", "name": "Dia do Evangélico (DF)" }
       ]

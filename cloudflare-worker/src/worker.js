@@ -49,7 +49,21 @@ const TAG_CATALOG = {
   seg_som_alto: { category: "seguranca", ttlMin: 35 },
 };
 
-const VALID_CITIES = new Set(["bh", "sp", "rj", "vix", "cwb", "poa", "bsb"]);
+const VALID_CITIES = new Set([
+  "bh",
+  "contagem",
+  "juizdefora",
+  "betim",
+  "montesclaros",
+  "uberlandia",
+  "ribeiraodasneves",
+  "sp",
+  "rj",
+  "vix",
+  "cwb",
+  "poa",
+  "bsb",
+]);
 
 const URGENT_RE =
   /greve|paralisa[cç][aã]o|interdi[cç][aã]o|interven[cç][oõ]es|desvio|bloqueio|esquema especial|altera[cç][aã]o|altera[cç][oõ]es|emerg[eê]ncia|interrup[cç][aã]o|suspens[aã]o/i;
@@ -833,14 +847,53 @@ async function ensureGeocodeTable(env) {
   ).run();
 }
 
-async function fetchGeocodeUpstreamBH(rawQ) {
+const CITY_GEO_META = {
+  bh: {
+    name: "Belo Horizonte",
+    lat: -19.9191,
+    lon: -43.9386,
+    bbox: "-44.07,-20.06,-43.85,-19.77",
+    viewbox: "-44.07,-19.77,-43.85,-20.06",
+  },
+  contagem: {
+    name: "Contagem",
+    lat: -19.932,
+    lon: -44.054,
+    bbox: "-44.18,-20.02,-43.96,-19.80",
+    viewbox: "-44.18,-19.80,-43.96,-20.02",
+  },
+  juizdefora: {
+    name: "Juiz de Fora",
+    lat: -21.764,
+    lon: -43.35,
+    bbox: "-43.48,-21.86,-43.24,-21.64",
+    viewbox: "-43.48,-21.64,-43.24,-21.86",
+  },
+  betim: {
+    name: "Betim",
+    lat: -19.968,
+    lon: -44.198,
+    bbox: "-44.32,-20.07,-44.07,-19.86",
+    viewbox: "-44.32,-19.86,-44.07,-20.07",
+  },
+  montesclaros: {
+    name: "Montes Claros",
+    lat: -16.735,
+    lon: -43.862,
+    bbox: "-43.96,-16.82,-43.76,-16.64",
+    viewbox: "-43.96,-16.64,-43.76,-16.82",
+  },
+};
+
+async function fetchGeocodeUpstream(cityId, rawQ) {
+  const geo = CITY_GEO_META[cityId] || CITY_GEO_META.bh;
   // 1. Photon OSM (rápido, compatível com Cloudflare Edge, dados OpenStreetMap)
   try {
     const photonUrl =
-      `https://photon.komoot.io/api/?limit=5&lat=-19.9191&lon=-43.9386` +
-      `&bbox=-44.07,-20.06,-43.85,-19.77&q=${encodeURIComponent(rawQ + " Belo Horizonte")}`;
+      `https://photon.komoot.io/api/?limit=5&lat=${geo.lat}&lon=${geo.lon}` +
+      `&bbox=${geo.bbox}&q=${encodeURIComponent(rawQ + " " + geo.name)}`;
     const res = await fetch(photonUrl, {
-      headers: { "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)", Accept: "application/json" },
+      headers: { "User-Agent": "MeuBusao/2.1 (https://meubusao.app/)", Accept: "application/json" },
       signal: AbortSignal.timeout(4500),
     });
     if (res.ok) {
@@ -857,7 +910,7 @@ async function fetchGeocodeUpstreamBH(rawQ) {
           }
           return {
             label: dedup.slice(0, 3).join(", ") || rawQ,
-            sub: p.district || p.suburb ? `${p.district || p.suburb} • Belo Horizonte` : "Endereço em Belo Horizonte",
+            sub: p.district || p.suburb ? `${p.district || p.suburb} • ${geo.name}` : `Endereço em ${geo.name}`,
             lat: Number(coords[1]),
             lon: Number(coords[0]),
             kind: "address",
@@ -874,10 +927,10 @@ async function fetchGeocodeUpstreamBH(rawQ) {
   try {
     const nomUrl =
       `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
-      `&viewbox=-44.07,-19.77,-43.85,-20.06&bounded=1&q=${encodeURIComponent(rawQ + ", Belo Horizonte, MG")}`;
+      `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(rawQ + ", " + geo.name + ", MG")}`;
     const res = await fetch(nomUrl, {
       headers: {
-        "User-Agent": "MeuBusaoBH/2.0 (https://tircsis.github.io/meu-busao/)",
+        "User-Agent": "MeuBusao/2.1 (https://meubusao.app/)",
         Accept: "application/json",
       },
       signal: AbortSignal.timeout(4500),
@@ -888,7 +941,7 @@ async function fetchGeocodeUpstreamBH(rawQ) {
         return arr
           .map((item) => ({
             label: String(item.display_name || "").split(",").slice(0, 3).join(", "),
-            sub: "Endereço em Belo Horizonte",
+            sub: `Endereço em ${geo.name}`,
             lat: parseFloat(item.lat),
             lon: parseFloat(item.lon),
             kind: "address",
@@ -966,7 +1019,7 @@ async function handleGeocodeProxy(env, url, ctx) {
   }
 
   // Miss: consulta Photon/Nominatim uma única vez e armazena no D1 + Cache
-  const items = await fetchGeocodeUpstreamBH(rawQ);
+  const items = await fetchGeocodeUpstream(cityId, rawQ);
 
   if (items.length > 0) {
     memCacheSet(geoMemKey, items, 86400);

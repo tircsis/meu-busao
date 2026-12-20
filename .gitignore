@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 data/GTFSBHTRANS.zip
+data/cities_cache/
 data/meubusao.db
 data/meubusao.db.tmp
 dist/
