@@ -4066,10 +4066,29 @@
       return;
     }
 
+    const host = window.location.hostname || "";
+    const isLocalDev =
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      window.location.protocol === "file:";
+    if (isLocalDev) return;
+
     const cfg = window.MEUBUSAO_WEB_ADS || {};
     const client = (cfg.adsenseClient || "").trim();
+    const enableAutoAds = Boolean(cfg.enableAutoAds);
     const slot = (cfg.adsenseBannerSlot || "").trim();
-    if (!client || !slot) return;
+    if (!client || (!enableAutoAds && !slot)) return;
+
+    if (!document.querySelector('script[data-meubusao-adsense="1"]')) {
+      const script = document.createElement("script");
+      script.async = true;
+      script.crossOrigin = "anonymous";
+      script.dataset.meubusaoAdsense = "1";
+      script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}`;
+      document.head.appendChild(script);
+    }
+
+    if (!slot) return;
 
     const footerWrap = $("web-ad-footer");
     const slotBox = $("web-ad-slot-container");
@@ -4077,12 +4096,6 @@
 
     footerWrap.classList.remove("hidden");
     document.body.classList.add("has-web-ad");
-
-    const script = document.createElement("script");
-    script.async = true;
-    script.crossOrigin = "anonymous";
-    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}`;
-    document.head.appendChild(script);
 
     const ins = document.createElement("ins");
     ins.className = "adsbygoogle";
