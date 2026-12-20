@@ -985,6 +985,9 @@
       if (ref.sourceCity === "rmbh") {
         if (el.btnSumobOfficial) {
           el.btnSumobOfficial.href = "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte";
+          el.btnSumobOfficial.title = "Conferir no portal oficial SEINFRA / DER-MG (RMBH)";
+          const sp = el.btnSumobOfficial.querySelector("span");
+          if (sp) sp.textContent = "DER-MG";
         }
         if (el.btnOfficialComplaint) {
           el.btnOfficialComplaint.href = "https://www.der.mg.gov.br/institucional/legislacao/13-servicos/1311-obter-informacoes-sobre-transporte-coletivo-metropolitano";
@@ -1581,6 +1584,14 @@
     el.btnSumobOfficial.href = isMetroLine
       ? route.sumob_url || "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte"
       : route.sumob_url || city.official_portal_url || "https://portalsumob.pbh.gov.br/quadrodehorario";
+    const officialShort = isMetroLine
+      ? "DER-MG"
+      : String(city.agency || "SUMOB").split("/")[0].trim() || "SUMOB";
+    const officialSpan = el.btnSumobOfficial.querySelector("span");
+    if (officialSpan) officialSpan.textContent = officialShort;
+    el.btnSumobOfficial.title = isMetroLine
+      ? "Conferir no portal oficial SEINFRA / DER-MG (RMBH)"
+      : `Conferir no portal oficial ${city.agency || "SUMOB/BHTrans"}`;
 
     // Ajusta disponibilidade de GPS ao vivo e canais de ouvidoria conforme a linha aberta (BH vs RMBH)
     if (el.btnLiveBusGps) {
