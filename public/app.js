@@ -60,6 +60,10 @@
     liveBusEnabled: false,
     liveBusTimer: null,
     liveVehiclesCache: null,
+    liveVehiclesInFlight: null,
+    liveBusFetching: false,
+    liveBusMarkers: new Map(),
+    liveVisibilityBound: false,
     myStopGpsTimer: null,
     lastNextBusShare: null,
 
@@ -2262,6 +2266,20 @@
     }
   }
 
+  function ensureLiveVisibilityListener() {
+    if (state.liveVisibilityBound || typeof document === "undefined") return;
+    state.liveVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      if (state.liveBusEnabled && state.currentView === "line" && state.activeTab === "map") {
+        fetchAndRenderLiveBuses(false);
+      } else if (state.currentView === "line" && state.activeTab === "schedule") {
+        const myStop = getActiveMyStop();
+        if (myStop) startMyStopLiveGps(myStop);
+      }
+    });
+  }
+
   function stopLiveBusPolling(resetToggle = false) {
     if (state.liveBusTimer) {
       clearInterval(state.liveBusTimer);
@@ -2276,6 +2294,7 @@
       if (el.liveBusStatus) el.liveBusStatus.classList.add("hidden");
       if (el.mlegLiveWrap) el.mlegLiveWrap.classList.add("hidden");
       if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
+      state.liveBusMarkers.clear();
     }
   }
 
@@ -2284,58 +2303,130 @@
     const sup = isSup ? "1" : "0";
     if (!clean) return { available: false, vehicles: [], reason: "Linha inválida." };
 
+    const reqKey = `${clean}:${sup}`;
     const cached = state.liveVehiclesCache;
-    if (!forceFresh && cached && cached.code === clean && cached.sup === sup && Date.now() - cached.ts < 18000) {
+    if (!forceFresh && cached && cached.code === clean && cached.sup === sup && Date.now() - cached.ts < 20000) {
       return cached.data;
     }
 
-    let data = null;
-    const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
-      .trim()
-      .replace(/\/+$/, "");
+    if (!forceFresh && state.liveVehiclesInFlight && state.liveVehiclesInFlight.key === reqKey) {
+      return state.liveVehiclesInFlight.promise;
+    }
 
-    // 1. Proxy compartilhado de borda (cache 15s na Cloudflare)
-    if (cloudBase) {
-      try {
-        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-        const edgeRes = await fetch(
-          `${cloudBase}/v2/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
-          { signal: ctrl ? ctrl.signal : undefined }
-        );
-        if (timer) clearTimeout(timer);
-        if (edgeRes.ok) {
-          const candidate = await edgeRes.json();
-          if (candidate && candidate.available) {
-            data = candidate;
+    const promise = (async () => {
+      let data = null;
+      const cloudBase = String((window.MEUBUSAO_V2_CONFIG && window.MEUBUSAO_V2_CONFIG.apiBaseUrl) || "")
+        .trim()
+        .replace(/\/+$/, "");
+
+      // 1. Proxy compartilhado de borda (cache 20s na Cloudflare)
+      if (cloudBase) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+          const edgeRes = await fetch(
+            `${cloudBase}/v2/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
+            { signal: ctrl ? ctrl.signal : undefined }
+          );
+          if (timer) clearTimeout(timer);
+          if (edgeRes.ok) {
+            const candidate = await edgeRes.json();
+            if (candidate && candidate.available) {
+              data = candidate;
+            }
+          }
+        } catch {
+          // fallback para proxy nativo Android / servidor local
+        }
+      }
+
+      // 2. Fallback: proxy nativo Android WebView ou servidor local Python
+      if (!data) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+          const res = await fetch(`./api/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`, {
+            cache: "no-store",
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (timer) clearTimeout(timer);
+          if (res.ok) {
+            data = await res.json();
+          }
+        } catch {
+          data = null;
+        }
+      }
+
+      const result = data || {
+        available: false,
+        vehicles: [],
+        reason: "GPS ao vivo da PBH temporariamente indisponível nesta rede.",
+      };
+      state.liveVehiclesCache = { code: clean, sup, ts: Date.now(), data: result };
+      return result;
+    })();
+
+    state.liveVehiclesInFlight = { key: reqKey, promise };
+    try {
+      return await promise;
+    } finally {
+      if (state.liveVehiclesInFlight && state.liveVehiclesInFlight.promise === promise) {
+        state.liveVehiclesInFlight = null;
+      }
+    }
+  }
+
+  function filterActiveVehiclesOnItinerary(vehicles, itinerary) {
+    const list = Array.isArray(vehicles) ? vehicles : [];
+    const geo = window.MEUBUSAO_GEO;
+    const stops = itinerary && Array.isArray(itinerary.stops) ? itinerary.stops : [];
+    const hasRoute = Boolean(geo && stops.length >= 2);
+
+    let refPoints = [];
+    let firstStop = null;
+    let lastStop = null;
+    if (hasRoute) {
+      firstStop = stops[0];
+      lastStop = stops[stops.length - 1];
+      refPoints = stops.map((s) => [s.lat, s.lon]);
+      if (Array.isArray(itinerary.shape) && itinerary.shape.length > 0) {
+        const shape = itinerary.shape;
+        const step = Math.max(1, Math.floor(shape.length / 60));
+        for (let i = 0; i < shape.length; i += step) {
+          const pt = shape[i];
+          if (Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+            refPoints.push(pt);
           }
         }
-      } catch {
-        // fallback para proxy nativo Android / servidor local
       }
     }
 
-    // 2. Fallback: proxy nativo Android WebView ou servidor local Python
-    if (!data) {
-      try {
-        const res = await fetch(`./api/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`, {
-          cache: "no-store",
-        });
-        if (res.ok) {
-          data = await res.json();
+    const out = [];
+    for (const v of list) {
+      if (!v || !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) continue;
+      const dir = String(v.direction == null ? "" : v.direction).trim();
+      const speed = Number(v.speed || 0);
+      if (dir === "0" || dir === "3" || (dir === "" && speed < 5)) continue;
+
+      if (hasRoute) {
+        const distToFirst = geo.haversineMeters(v.lat, v.lon, firstStop.lat, firstStop.lon);
+        const distToLast = geo.haversineMeters(v.lat, v.lon, lastStop.lat, lastStop.lon);
+        // Descarta ônibus parados no ponto final/inicial
+        if ((distToFirst <= 220 || distToLast <= 220) && speed <= 5) continue;
+
+        let minRouteDist = Infinity;
+        for (let i = 0; i < refPoints.length; i++) {
+          const d = geo.haversineMeters(v.lat, v.lon, refPoints[i][0], refPoints[i][1]);
+          if (d < minRouteDist) minRouteDist = d;
         }
-      } catch {
-        data = null;
+        // Descarta veículos fora do corredor do itinerário (ex.: garagem/outra sublinha)
+        if (minRouteDist > 450) continue;
       }
-    }
 
-    const result = data || {
-      available: false,
-      vehicles: [],
-      reason: "GPS ao vivo da PBH temporariamente indisponível nesta rede.",
-    };
-    state.liveVehiclesCache = { code: clean, sup, ts: Date.now(), data: result };
-    return result;
+      out.push(v);
+    }
+    return out;
   }
 
   function computeLiveGpsEtaForMyStop(myStop, vehicles, itinerary) {
@@ -2425,7 +2516,8 @@
     }
 
     const itinerary = state.itineraryCache[state.activeDirectionKey] || null;
-    const calc = computeLiveGpsEtaForMyStop(myStop, liveData.vehicles || [], itinerary);
+    const activeVehicles = filterActiveVehiclesOnItinerary(liveData.vehicles || [], itinerary);
+    const calc = computeLiveGpsEtaForMyStop(myStop, activeVehicles, itinerary);
 
     if (calc.approaching) {
       const a = calc.approaching;
@@ -2455,6 +2547,7 @@
 
   function startMyStopLiveGps(myStop) {
     stopMyStopGpsPolling();
+    ensureLiveVisibilityListener();
     if (!state.lineData || !myStop || state.currentView !== "line") return;
     const route = state.lineData.route;
     const code = route.short_name;
@@ -2466,8 +2559,8 @@
         return;
       }
       // Garante o itinerário carregado para calcular distância real ao longo do trajeto
-      if (!state.itineraryCache[state.activeDirectionKey]) {
-        await loadItineraryForActiveDirection().catch(() => null);
+      if (state.activeDirectionKey && !state.itineraryCache[state.activeDirectionKey]) {
+        await loadItinerary(state.activeDirectionKey).catch(() => null);
       }
       const liveData = await fetchLiveVehiclesForLine(code, isSup, forceFresh);
       if (state.currentView === "line" && state.lineData && state.lineData.route.short_name === code) {
@@ -2477,25 +2570,28 @@
 
     run(false);
     state.myStopGpsTimer = setInterval(() => {
+      if (document.hidden) return;
       if (state.currentView === "line" && state.activeTab === "schedule" && getActiveMyStop()) {
         run(true);
       } else if (state.currentView !== "line") {
         stopMyStopGpsPolling();
       }
-    }, 25000);
+    }, 35000);
   }
 
   function startLiveBusPolling() {
     stopLiveBusPolling(false);
+    ensureLiveVisibilityListener();
     if (!state.liveBusEnabled || state.currentView !== "line" || state.activeTab !== "map") return;
-    fetchAndRenderLiveBuses();
+    fetchAndRenderLiveBuses(false);
     state.liveBusTimer = setInterval(() => {
+      if (document.hidden) return;
       if (state.liveBusEnabled && state.currentView === "line" && state.activeTab === "map") {
-        fetchAndRenderLiveBuses();
+        fetchAndRenderLiveBuses(true);
       } else {
         stopLiveBusPolling(false);
       }
-    }, 20000);
+    }, 30000);
   }
 
   function toggleLiveBusGps() {
@@ -2510,46 +2606,56 @@
     }
   }
 
-  async function fetchAndRenderLiveBuses() {
-    if (!state.lineData || !el.liveBusStatus) return;
+  async function fetchAndRenderLiveBuses(forceFresh = true) {
+    if (!state.lineData || !el.liveBusStatus || state.liveBusFetching) return;
     const route = state.lineData.route;
     const code = route.short_name;
 
+    state.liveBusFetching = true;
     el.liveBusStatus.classList.remove("hidden", "is-warn");
-    el.liveBusStatus.textContent = `🛰️ Buscando posição GPS ao vivo da linha ${code} (Dados Abertos PBH)...`;
+    if (state.liveBusMarkers.size === 0) {
+      el.liveBusStatus.textContent = `🛰️ Buscando ônibus circulando na linha ${code} (Dados Abertos PBH)...`;
+    }
 
     try {
-      const data = await fetchLiveVehiclesForLine(code, Boolean(route.is_suplementar), true);
+      if (state.activeDirectionKey && !state.itineraryCache[state.activeDirectionKey]) {
+        await loadItinerary(state.activeDirectionKey).catch(() => null);
+      }
+      const data = await fetchLiveVehiclesForLine(code, Boolean(route.is_suplementar), forceFresh);
 
-      if (state.leafletLayers.liveBusGroup) {
-        state.leafletLayers.liveBusGroup.clearLayers();
+      if (!state.lineData || state.lineData.route.short_name !== code || !state.liveBusEnabled) {
+        return;
       }
 
       if (!data.available) {
+        if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
+        state.liveBusMarkers.clear();
         el.liveBusStatus.classList.add("is-warn");
         el.liveBusStatus.textContent = `🛰️ ${data.reason || "GPS ao vivo da PBH temporariamente indisponível nesta rede."}`;
         return;
       }
 
-      const vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
+      const rawVehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
+      const itinerary = state.itineraryCache[state.activeDirectionKey] || null;
+      const vehicles = filterActiveVehiclesOnItinerary(rawVehicles, itinerary);
       const bh = getBHNow();
+
       if (vehicles.length === 0) {
+        if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
+        state.liveBusMarkers.clear();
         el.liveBusStatus.classList.add("is-warn");
-        el.liveBusStatus.textContent = `🛰️ Nenhum veículo da linha ${code} transmitindo GPS agora (${bh.hhmm}). Atualizando a cada 20s...`;
+        el.liveBusStatus.textContent = `🛰️ Nenhum ônibus da linha ${code} circulando no itinerário agora (${bh.hhmm}). Atualizando a cada 30s...`;
         return;
       }
 
       el.liveBusStatus.classList.remove("is-warn");
-      el.liveBusStatus.textContent = `🟢 ${vehicles.length} ${vehicles.length === 1 ? "ônibus" : "ônibus"} da linha ${code} ao vivo agora (${bh.hhmm}) — GPS oficial PBH.`;
+      el.liveBusStatus.textContent = `🟢 ${vehicles.length} ônibus circulando no itinerário da linha ${code} agora (${bh.hhmm}) — GPS oficial PBH.`;
 
       if (window.L && state.leafletMap && state.leafletLayers.liveBusGroup) {
+        const activeIds = new Set();
         vehicles.forEach((v) => {
-          const icon = L.divIcon({
-            className: "",
-            html: `<div class="live-bus-pin" title="Linha ${escapeHtml(code)}">🚌</div>`,
-            iconSize: [30, 30],
-            iconAnchor: [15, 15],
-          });
+          const key = String(v.id || `${v.lat.toFixed(4)},${v.lon.toFixed(4)}`);
+          activeIds.add(key);
           const speedTxt = Number.isFinite(v.speed) ? `${Math.round(v.speed)} km/h` : "—";
           const popupHtml = `
             <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.4;">
@@ -2558,15 +2664,37 @@
               <span style="color:#047857;font-weight:700;">Dados Abertos PBH / SUMOB</span>
             </div>
           `;
-          L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 })
-            .bindPopup(popupHtml)
-            .addTo(state.leafletLayers.liveBusGroup);
+          const existing = state.liveBusMarkers.get(key);
+          if (existing) {
+            existing.setLatLng([v.lat, v.lon]);
+            existing.setPopupContent(popupHtml);
+          } else {
+            const icon = L.divIcon({
+              className: "",
+              html: `<div class="live-bus-pin" title="Linha ${escapeHtml(code)}">🚌</div>`,
+              iconSize: [30, 30],
+              iconAnchor: [15, 15],
+            });
+            const marker = L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 })
+              .bindPopup(popupHtml)
+              .addTo(state.leafletLayers.liveBusGroup);
+            state.liveBusMarkers.set(key, marker);
+          }
         });
+
+        for (const [key, marker] of state.liveBusMarkers.entries()) {
+          if (!activeIds.has(key)) {
+            state.leafletLayers.liveBusGroup.removeLayer(marker);
+            state.liveBusMarkers.delete(key);
+          }
+        }
       }
     } catch {
       el.liveBusStatus.classList.add("is-warn");
       el.liveBusStatus.textContent =
         "🛰️ GPS ao vivo da PBH funciona diretamente pelo App Android no Brasil ou quando o servidor local consegue consultar temporeal.pbh.gov.br.";
+    } finally {
+      state.liveBusFetching = false;
     }
   }
 

@@ -600,49 +600,79 @@ async function handleGetOfficialNews(url, ctx) {
    3. PROXY CACHEADO (15s) DE GPS TEMPO REAL PBH (protege temporeal.pbh.gov.br)
    ============================================================================ */
 
+const IN_FLIGHT_UPSTREAM = new Map();
+
+function isFreshPbhTimestamp(hr, nowMs) {
+  const s = String(hr || "").trim();
+  if (!/^\d{14}$/.test(s)) return false;
+  const y = Number(s.slice(0, 4));
+  const mo = Number(s.slice(4, 6));
+  const d = Number(s.slice(6, 8));
+  const h = Number(s.slice(8, 10));
+  const mi = Number(s.slice(10, 12));
+  const sec = Number(s.slice(12, 14));
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return false;
+  // PBH HR vem no formato YYYYMMDDHHMMSS em horário de Brasília (UTC-3)
+  const tsMs = Date.UTC(y, mo - 1, d, h + 3, mi, sec);
+  const ageMs = nowMs - tsMs;
+  return ageMs >= -120000 && ageMs <= 360000;
+}
+
 async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, timeoutMs, ctx) {
   const memHit = memCacheGet(internalKey);
   if (memHit) return memHit;
 
-  const cache = caches.default;
-  const key = makeEdgeCacheKey(origin, internalKey);
-  try {
-    const hit = await cache.match(key);
-    if (hit) {
-      const parsedHit = await hit.json();
-      memCacheSet(internalKey, parsedHit, ttlSeconds);
-      return parsedHit;
+  const existing = IN_FLIGHT_UPSTREAM.get(internalKey);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const cache = caches.default;
+    const key = makeEdgeCacheKey(origin, internalKey);
+    try {
+      const hit = await cache.match(key);
+      if (hit) {
+        const parsedHit = await hit.json();
+        memCacheSet(internalKey, parsedHit, ttlSeconds);
+        return parsedHit;
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
-  }
-  const res = await fetch(upstreamUrl, {
-    headers: {
-      "User-Agent": "MeuBusaoBH/2.0 (CloudflareEdgeCache)",
-      Accept: "application/json, text/plain, */*",
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-    cf: { cacheTtl: ttlSeconds, cacheEverything: true },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const text = await res.text();
-  const parsed = JSON.parse(text);
-  memCacheSet(internalKey, parsed, ttlSeconds);
-  try {
-    const toStore = new Response(text, {
-      status: 200,
+    const res = await fetch(upstreamUrl, {
       headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+        "User-Agent": "MeuBusaoBH/2.0 (CloudflareEdgeCache)",
+        Accept: "application/json, text/plain, */*",
       },
+      signal: AbortSignal.timeout(timeoutMs),
+      cf: { cacheTtl: ttlSeconds, cacheEverything: true },
     });
-    if (ctx && typeof ctx.waitUntil === "function") {
-      ctx.waitUntil(cache.put(key, toStore));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const parsed = JSON.parse(text);
+    memCacheSet(internalKey, parsed, ttlSeconds);
+    try {
+      const toStore = new Response(text, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+        },
+      });
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(cache.put(key, toStore));
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
-  }
-  return parsed;
+    return parsed;
+  })();
+
+  IN_FLIGHT_UPSTREAM.set(internalKey, promise);
+  return promise.finally(() => {
+    if (IN_FLIGHT_UPSTREAM.get(internalKey) === promise) {
+      IN_FLIGHT_UPSTREAM.delete(internalKey);
+    }
+  });
 }
 
 async function handlePbhRealtimeProxy(url, ctx) {
@@ -652,11 +682,11 @@ async function handlePbhRealtimeProxy(url, ctx) {
     return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
   }
 
-  const rtMemKey = `rt3:${shortName}:${isSup ? "1" : "0"}`;
+  const rtMemKey = `rt4:${shortName}:${isSup ? "1" : "0"}`;
   const memHit = memCacheGet(rtMemKey);
   if (memHit) {
     return jsonResp(memHit, 200, {
-      "Cache-Control": "public, max-age=15, s-maxage=15",
+      "Cache-Control": "public, max-age=20, s-maxage=20",
       "X-Edge-Cache": "HIT",
     });
   }
@@ -664,7 +694,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
   const cache = caches.default;
   const lineCacheKey = makeEdgeCacheKey(
     url.origin,
-    `/v2/realtime?v=3&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
+    `/v2/realtime?v=4&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
   );
   try {
     const cached = await cache.match(lineCacheKey);
@@ -704,13 +734,14 @@ async function handlePbhRealtimeProxy(url, ctx) {
       : "https://temporeal.pbh.gov.br/?param=D";
     const feed = await fetchCachedJson(
       url.origin,
-      isSup ? "/__internal/pbh_feed_sd_v3" : "/__internal/pbh_feed_d_v3",
+      isSup ? "/__internal/pbh_feed_sd_v4" : "/__internal/pbh_feed_d_v4",
       feedUrl,
-      15,
+      20,
       7000,
       ctx
     );
 
+    const nowMs = Date.now();
     // Deduplica por veículo (NV), mantendo sempre a posição mais recente (maior HR)
     const byVehicle = new Map();
     if (Array.isArray(feed) && targetNls.size > 0) {
@@ -726,11 +757,17 @@ async function handlePbhRealtimeProxy(url, ctx) {
 
         const sv = String(item.SV || "").trim();
         const speed = Number(item.VL || 0);
-        // SV=0 com velocidade 0 indica veículo parado em garagem/recolhido fora de viagem
-        if (sv === "0" && speed <= 0) continue;
+        // Apenas veículos em serviço ativo (SV=1 ida ou SV=2 volta)
+        if (!isSup) {
+          if (sv !== "1" && sv !== "2") continue;
+        } else {
+          if (sv !== "1" && sv !== "2" && !(sv === "" && speed >= 5)) continue;
+        }
+
+        const hr = String(item.HR || "").trim();
+        if (!isFreshPbhTimestamp(hr, nowMs)) continue;
 
         const id = String(item.NV || "").trim();
-        const hr = String(item.HR || "").trim();
         const key = id || `${lat.toFixed(5)},${lon.toFixed(5)}`;
         const prev = byVehicle.get(key);
         if (!prev || hr >= prev.hr) {
@@ -749,14 +786,14 @@ async function handlePbhRealtimeProxy(url, ctx) {
 
     const payload = {
       available: true,
-      source: "PBH / SUMOB Tempo Real (Cache Borda 15s)",
+      source: "PBH / SUMOB Tempo Real (Cache Borda 20s)",
       mapped_nls: Array.from(targetNls),
       vehicles,
     };
-    memCacheSet(rtMemKey, payload, 15);
+    memCacheSet(rtMemKey, payload, 20);
 
     const resp = jsonResp(payload, 200, {
-      "Cache-Control": "public, max-age=15, s-maxage=15",
+      "Cache-Control": "public, max-age=20, s-maxage=20",
       "X-Edge-Cache": "MISS",
     });
     try {
