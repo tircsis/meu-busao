@@ -145,6 +145,7 @@
           <button class="filter-pill" data-cat="move" type="button">MOVE</button>
           <button class="filter-pill" data-cat="convencional" type="button">Aliment./Conv.</button>
           <button class="filter-pill" data-cat="suplementar" type="button">Suplementar</button>
+          <button class="filter-pill filter-pill-metro hidden" data-cat="metropolitano" type="button">Metropolitano <span class="pill-count" id="count-metro"></span></button>
           <button class="filter-pill" data-cat="favorites" type="button">Favoritas ★</button>
         </div>
 
@@ -467,6 +468,11 @@
               <button class="quick-dest-chip" type="button" data-quick-dest="tur-mercado-novo">Mercado Novo</button>
             </div>
 
+            <label id="route-metro-toggle-wrap" class="metro-toggle-row hidden">
+              <input id="route-include-metro" type="checkbox" checked />
+              <span>🚌 Incluir integração metropolitana (RMBH)</span>
+            </label>
+
             <button id="btn-plan-route" class="btn-plan-primary" type="button">
               🚌 Descobrir quais ônibus pegar
             </button>
@@ -497,6 +503,10 @@
               <button class="radius-pill" data-radius="750" type="button">750 m</button>
               <button class="radius-pill" data-radius="1000" type="button">1 km</button>
             </div>
+            <label id="nearby-metro-toggle-wrap" class="metro-toggle-row hidden">
+              <input id="nearby-include-metro" type="checkbox" checked />
+              <span>🚌 Incluir linhas metropolitanas (RMBH)</span>
+            </label>
             <div class="nearby-preset-row">
               <span class="quick-dest-label">Ou simule um ponto de BH:</span>
               <button class="quick-dest-chip" type="button" data-nearby-preset="-19.9191,-43.9386,Praça Sete (Centro)">Praça Sete</button>

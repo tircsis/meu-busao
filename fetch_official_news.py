@@ -315,6 +315,34 @@ MG_CITY_NEWS_META = {
             },
         ],
     },
+    "rmbh": {
+        "source_name": "SEINFRA / DER-MG (RMBH)",
+        "source_url": "https://www.der.mg.gov.br/",
+        "fallback": [
+            {
+                "id": "rmbh-der-horarios",
+                "title": "DER-MG — Horários e tarifas das linhas metropolitanas da Grande BH",
+                "summary": "Consulte quadros oficiais, terminais MOVE Metropolitano e avisos operacionais das linhas de integração da Região Metropolitana de Belo Horizonte.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "DER-MG / SEINFRA",
+                "source": "SEINFRA / DER-MG",
+                "url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "rmbh-ouvidoria-mg",
+                "title": "Ouvidoria Geral de Minas Gerais (162) — Fiscalização do transporte metropolitano",
+                "summary": "Registre reclamações sobre atrasos, descumprimento de horário ou condições dos ônibus metropolitanos da RMBH diretamente no canal oficial de MG.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Ouvidoria MG",
+                "source": "SEINFRA / DER-MG",
+                "url": "https://www.ouvidoriageral.mg.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
 }
 
 

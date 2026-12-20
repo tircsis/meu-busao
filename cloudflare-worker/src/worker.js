@@ -51,6 +51,7 @@ const TAG_CATALOG = {
 
 const VALID_CITIES = new Set([
   "bh",
+  "rmbh",
   "contagem",
   "juizdefora",
   "betim",
@@ -852,8 +853,15 @@ const CITY_GEO_META = {
     name: "Belo Horizonte",
     lat: -19.9191,
     lon: -43.9386,
-    bbox: "-44.07,-20.06,-43.85,-19.77",
-    viewbox: "-44.07,-19.77,-43.85,-20.06",
+    bbox: "-44.30,-20.15,-43.75,-19.55",
+    viewbox: "-44.30,-19.55,-43.75,-20.15",
+  },
+  rmbh: {
+    name: "Região Metropolitana de Belo Horizonte",
+    lat: -19.9191,
+    lon: -43.9386,
+    bbox: "-44.45,-20.20,-43.65,-19.45",
+    viewbox: "-44.45,-19.45,-43.65,-20.20",
   },
   contagem: {
     name: "Contagem",

@@ -19,6 +19,7 @@
   function detectFleetType(route) {
     if (!route) return "conv";
     const color = String(route.color || "").replace("#", "").toUpperCase();
+    if (route.is_metropolitano || route.source_city === "rmbh" || color === "B91C1C") return "metro";
     if (route.is_suplementar || color === "EFB12D") return "sup";
     if (color === "BED000") return "move";
     return "conv";
@@ -26,6 +27,16 @@
 
   function getFleetMeta(route) {
     const type = detectFleetType(route);
+    if (type === "metro") {
+      return {
+        type: "metro",
+        cssClass: "fleet-metro",
+        title: "Ônibus Metropolitano (RMBH)",
+        desc: route && route.operator_name
+          ? `SEINFRA / DER-MG • ${route.operator_name}`
+          : "Integração Região Metropolitana de BH (SEINFRA / DER-MG)",
+      };
+    }
     if (type === "move") {
       return {
         type: "move",
@@ -53,6 +64,36 @@
   function renderBusSvg(route) {
     const type = detectFleetType(route);
     const code = esc((route && route.short_name ? route.short_name : "BH").slice(0, 6));
+
+    if (type === "metro") {
+      // Ônibus Metropolitano RMBH: prata/branco com faixa e teto vermelho-vinho (#B91C1C)
+      return `
+        <svg class="bus-art-svg" viewBox="0 0 180 70" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ônibus Metropolitano RMBH linha ${code}">
+          <ellipse cx="90" cy="64" rx="76" ry="3.5" fill="#7F1D1D" fill-opacity="0.14"/>
+          <rect x="10" y="9" width="154" height="46" rx="8" fill="#E5E7EB" stroke="#991B1B" stroke-width="1.4"/>
+          <path d="M18 9H156C160.4 9 164 12.6 164 17H10C10 12.6 13.6 9 18 9Z" fill="#B91C1C"/>
+          <path d="M15 17H159C161.5 17 163 18.8 163 21.5V35H15V17Z" fill="#1F2937"/>
+          <rect x="44" y="18" width="2" height="17" fill="#374151"/>
+          <rect x="74" y="18" width="2" height="17" fill="#374151"/>
+          <rect x="104" y="18" width="2" height="17" fill="#374151"/>
+          <rect x="132" y="18" width="2.5" height="17" fill="#4B5563"/>
+          <rect x="136.5" y="18.5" width="24.5" height="7" rx="1.5" fill="#090D14"/>
+          <text x="148.8" y="24" text-anchor="middle" fill="#FCA5A5" font-family="monospace" font-size="6.4" font-weight="700">${code}</text>
+          <path d="M10 35H164V46H10V35Z" fill="#B91C1C"/>
+          <path d="M10 46H164V48C164 51.8 160.8 55 157 55H17C13.2 55 10 51.8 10 48V46Z" fill="#D1D5DB"/>
+          <circle cx="29" cy="40.5" r="3" fill="#FEF2F2"/>
+          <path d="M27.2 40.5H30.8M29 38.7V42.3" stroke="#B91C1C" stroke-width="1.2" stroke-linecap="round"/>
+          <text x="35" y="42.7" fill="#FFFFFF" font-family="sans-serif" font-size="5.6" font-weight="800" letter-spacing="0.3">METROPOLITANO RMBH</text>
+          <rect x="152" y="45.5" width="10" height="3.5" rx="1" fill="#FFFFFF" stroke="#475569" stroke-width="0.7"/>
+          <circle cx="46" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="46" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="46" cy="55" r="1.6" fill="#475569"/>
+          <circle cx="136" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="136" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="136" cy="55" r="1.6" fill="#475569"/>
+        </svg>
+      `;
+    }
 
     if (type === "move") {
       // Ônibus MOVE: teto prata, frente e faixa lateral amarelo-limão (#BED000), janelas panorâmicas e logo MOVE

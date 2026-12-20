@@ -4345,3 +4345,102 @@ body.has-web-ad .app-shell {
   font-weight: 800;
   vertical-align: middle;
 }
+
+/* ==========================================================================
+   Integração Metropolitana RMBH (SEINFRA / DER-MG)
+   ========================================================================== */
+
+.line-pill.metropolitano,
+.line-code-badge.metropolitano {
+  background: #B91C1C;
+  color: #FFFFFF;
+}
+
+.filter-pill-metro.active {
+  background: #B91C1C;
+  border-color: #B91C1C;
+  color: #FFFFFF;
+}
+
+.filter-pill-metro:not(.active) {
+  border-color: #FECACA;
+  color: #991B1B;
+  background: #FEF2F2;
+}
+
+.bus-fleet-strip.fleet-metro {
+  background: linear-gradient(135deg, #FEF2F2 0%, #FFFFFF 100%);
+  border-color: #FECACA;
+}
+
+.bus-fleet-strip.fleet-metro .bus-fleet-title {
+  color: #991B1B;
+}
+
+.nearby-line-chip.is-metro {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+
+.nearby-line-chip.is-metro:hover {
+  background: #FEE2E2;
+  border-color: #B91C1C;
+}
+
+.metro-tag-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #B91C1C;
+  color: #FFFFFF;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.metro-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #7F1D1D;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.metro-toggle-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #B91C1C;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-load-more-metro {
+  width: 100%;
+  margin-top: 8px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed #FCA5A5;
+  background: #FEF2F2;
+  color: #991B1B;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-load-more-metro:hover {
+  background: #FEE2E2;
+  border-color: #B91C1C;
+}
+

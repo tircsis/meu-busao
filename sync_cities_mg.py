@@ -69,7 +69,35 @@ GTFS_CITIES = {
         "default_color": "155E75",
         "city_label": "Juiz de Fora",
     },
+    "rmbh": {
+        "url": "https://servicos.cittati.com.br/GTFS_PLATAFORMA/SINTRAM/GTFS_SINTRAM.zip",
+        "agency_name": "SEINFRA / DER-MG (RMBH)",
+        "portal_url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
+        "fare": 0.0,
+        "default_color": "B91C1C",
+        "city_label": "Região Metropolitana de BH",
+        "is_metropolitano": 1,
+        "shape_tolerance": 0.00025,
+        "shape_max_pts": 180,
+    },
 }
+
+RMBH_INTEGRATION_RE = re.compile(
+    r"TERMINAL|VILARINHO|S[AÃ]O GABRIEL|ELDORADO|BARREIRO|DIAMANTE|JUSTIN[OÓ]POLIS|"
+    r"MORRO ALTO|S[AÃ]O BENEDITO|BERNARDO MONTEIRO|IBIRIT[EÉ]|SARZEDO|ESTA[CÇ][AÃ]O|"
+    r"METR[OÔ]|MOVE|INTEGRA|BELO HORIZONTE|\bBH\b|B\.?\s*HTE|CIDADE ADMINISTRATIVA|"
+    r"AEROPORTO|CONFINS|RODOVI[AÁ]RIA|SAVASSI|HOSPITAL|PRA[CÇ]A|CENTRO",
+    re.IGNORECASE,
+)
+
+CITTATI_MUNICIPALITY_RE = (
+    r"(?:Contagem|Juiz\s+de\s+Fora|Betim|Belo\s+Horizonte|Ribeir[aã]o\s+das\s+Neves|"
+    r"Santa\s+Luzia|Vespasiano|Lagoa\s+Santa|Sabar[aá]|Nova\s+Lima|Ibirit[eé]|Sarzedo|"
+    r"Esmeraldas|Pedro\s+Leopoldo|Matozinhos|Caet[eé]|Brumadinho|Igarap[eé]|"
+    r"S[aã]o\s+Joaquim\s+de\s+Bicas|Mateus\s+Leme|Juatuba|Confins|S[aã]o\s+Jos[eé]\s+da\s+Lapa|"
+    r"Raposos|Rio\s+Acima|M[aá]rio\s+Campos|Florestal|Jaboticatubas|Taquara[cç]u\s+de\s+Minas|"
+    r"Nova\s+Uni[aã]o|Baldim|Capim\s+Branco|MG|Minas\s+Gerais)"
+)
 
 
 def safe_filename(short_name: str) -> str:
@@ -83,7 +111,7 @@ def clean_cittati_stop_name(raw_name: str, city_label: str = "") -> str:
         return ""
     # Remove padrões do tipo "Contagem - Minas Gerais 32052 Brasil", "Juiz de Fora - MG 36030-142 Brasil"
     name = re.sub(
-        r"\s*[-,]?\s*(?:Contagem|Juiz\s+de\s+Fora|Betim|Belo\s+Horizonte|MG|Minas\s+Gerais)"
+        rf"\s*[-,]?\s*{CITTATI_MUNICIPALITY_RE}"
         r"(?:\s*[-,]\s*(?:Minas\s+Gerais|MG))?(?:\s+\d{5}-?\d{0,3})?(?:\s+Brasil)?\s*$",
         "",
         name,
@@ -220,9 +248,23 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
     agency_name = cfg["agency_name"]
     default_color = cfg.get("default_color", "0F4C81")
     default_fare = float(cfg.get("fare", 0.0) or 0.0)
+    is_metro = bool(cfg.get("is_metropolitano"))
+    shape_tolerance = float(cfg.get("shape_tolerance", 0.00018))
+    shape_max_pts = int(cfg.get("shape_max_pts", 240))
 
     with zipfile.ZipFile(zip_path, "r") as z:
         names = set(z.namelist())
+
+        # agency.txt (operadoras / consórcios)
+        agencies_map = {}
+        if "agency.txt" in names:
+            with z.open("agency.txt") as f:
+                rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+                for row in rdr:
+                    aid = (row.get("agency_id") or "").strip()
+                    aname = re.sub(r"\s+", " ", (row.get("agency_name") or "").strip())
+                    if aid and aname:
+                        agencies_map[aid] = aname
 
         # feed_info.txt
         feed_version = datetime.date.today().strftime("%Y%m%d")
@@ -278,14 +320,18 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                 color = (row.get("route_color") or "").strip().upper().lstrip("#")
                 if not re.match(r"^[0-9A-F]{6}$", color):
                     color = default_color
+                aid = (row.get("agency_id") or "").strip()
+                op_name = agencies_map.get(aid, "")
                 routes[rid] = {
                     "route_id": rid,
                     "short_name": short,
                     "long_name": long_name,
                     "color": color,
                     "agency_name": agency_name,
+                    "operator_name": op_name,
                     "fare": fare_val,
                     "is_suplementar": 0,
+                    "is_integration": 1 if (is_metro and RMBH_INTEGRATION_RE.search(long_name)) else 0,
                 }
 
         # stops.txt
@@ -451,7 +497,7 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
         for shid, pts in raw_shapes.items():
             pts.sort(key=lambda x: x[0])
             coords = [[p[1], p[2]] for p in pts]
-            shapes_simplified[shid] = cap_shape(coords)
+            shapes_simplified[shid] = cap_shape(coords, tolerance=shape_tolerance, max_pts=shape_max_pts)
 
     # Ordenar rotas e exportar JSONs
     sorted_routes = sorted(routes.values(), key=lambda r: natural_route_sort_key(r["short_name"]))
@@ -603,28 +649,42 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
         if not directions:
             continue
 
-        line_payload = {
-            "route": {
-                "short_name": short_name,
-                "long_name": r["long_name"],
-                "agency_name": agency_name,
-                "is_suplementar": 0,
-                "fare": fare_val,
-                "color": r["color"],
-                "sumob_url": cfg["portal_url"],
-            },
-            "directions": directions,
-            "schedules": schedules,
-            "itineraries": itineraries,
+        route_meta = {
+            "short_name": short_name,
+            "long_name": r["long_name"],
+            "agency_name": agency_name,
+            "is_suplementar": 0,
+            "fare": fare_val,
+            "color": r["color"],
+            "sumob_url": cfg["portal_url"],
         }
-        total_bytes += write_json(os.path.join(tmp_dir, "lines", f"{safe_filename(short_name)}.json"), line_payload)
-        lines_list.append({
+        line_summary = {
             "short_name": short_name,
             "long_name": r["long_name"],
             "is_suplementar": 0,
             "fare": fare_val,
             "color": r["color"],
-        })
+        }
+        if r.get("operator_name"):
+            route_meta["operator_name"] = r["operator_name"]
+        if is_metro:
+            route_meta["source_city"] = city_id
+            route_meta["is_metropolitano"] = 1
+            route_meta["is_integration"] = r["is_integration"]
+            line_summary["source_city"] = city_id
+            line_summary["is_metropolitano"] = 1
+            line_summary["is_integration"] = r["is_integration"]
+            if r.get("operator_name"):
+                line_summary["operator_name"] = r["operator_name"]
+
+        line_payload = {
+            "route": route_meta,
+            "directions": directions,
+            "schedules": schedules,
+            "itineraries": itineraries,
+        }
+        total_bytes += write_json(os.path.join(tmp_dir, "lines", f"{safe_filename(short_name)}.json"), line_payload)
+        lines_list.append(line_summary)
 
     if not lines_list:
         raise RuntimeError(f"Nenhuma linha válida extraída para {city_id}.")
@@ -1184,11 +1244,11 @@ def build_montesclaros(force: bool = False):
 
 def main():
     parser = argparse.ArgumentParser(description="Sincroniza e exporta cidades mineiras (Meu Busão v2.1).")
-    parser.add_argument("--city", help="Executar apenas uma cidade (contagem, juizdefora, betim, montesclaros).")
+    parser.add_argument("--city", help="Executar apenas uma cidade/região (contagem, juizdefora, betim, montesclaros, rmbh).")
     parser.add_argument("--force", action="store_true", help="Ignorar cache local de ZIPs GTFS.")
     args = parser.parse_args()
 
-    all_cities = ["contagem", "juizdefora", "betim", "montesclaros"]
+    all_cities = ["contagem", "juizdefora", "betim", "montesclaros", "rmbh"]
     targets = [args.city.strip().lower()] if args.city else all_cities
     os.makedirs(DIST_CITIES_DIR, exist_ok=True)
 

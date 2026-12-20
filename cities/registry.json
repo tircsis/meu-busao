@@ -24,6 +24,34 @@
       "has_realtime_gps": true,
       "has_explore": true,
       "has_stops_index": true,
+      "metropolitan_pack": "rmbh",
+      "municipal_holidays": [
+        { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
+        { "mmdd": "12-08", "name": "Imaculada Conceição (Feriado em BH)" }
+      ]
+    },
+    {
+      "id": "rmbh",
+      "name": "Grande BH (Metropolitano)",
+      "state": "MG",
+      "label": "Grande BH / Metropolitano (RMBH)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SEINFRA / DER-MG (RMBH)",
+      "timezone": "America/Sao_Paulo",
+      "center": [-19.9191, -43.9386],
+      "data_base": "./data/cities/rmbh",
+      "remote_data_base": "https://meubusao.app/data/cities/rmbh",
+      "official_portal_url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
+      "complaint_label": "Registrar reclamação ou sugestão (DER-MG / 162)",
+      "complaint_url": "https://www.der.mg.gov.br/institucional/legislacao/13-servicos/1311-obter-informacoes-sobre-transporte-coletivo-metropolitano",
+      "ombudsman_label": "Ouvidoria MG (162)",
+      "ombudsman_url": "https://www.ouvidoriageral.mg.gov.br/",
+      "news_source_name": "SEINFRA / DER-MG (RMBH)",
+      "news_source_url": "https://www.der.mg.gov.br/",
+      "has_realtime_gps": false,
+      "has_explore": false,
+      "has_stops_index": true,
       "municipal_holidays": [
         { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
         { "mmdd": "12-08", "name": "Imaculada Conceição (Feriado em BH)" }

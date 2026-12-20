@@ -24,12 +24,64 @@
     return cid === "bh" ? clean : `cities/${cid}/${clean}`;
   }
 
+  function parseLineRef(rawRef) {
+    const raw = String(rawRef || "").trim();
+    if (/^rmbh:/i.test(raw)) {
+      const code = raw.slice(5).trim();
+      return { code, sourceCity: "rmbh", key: `rmbh:${code}`, isMetro: true };
+    }
+    const cid = String(state.cityId || "bh").toLowerCase();
+    return { code: raw, sourceCity: cid, key: raw, isMetro: cid === "rmbh" };
+  }
+
+  function isMetroRoute(route) {
+    if (!route) return false;
+    return Boolean(
+      route.is_metropolitano ||
+        route.source_city === "rmbh" ||
+        String(route.color || "").replace("#", "").toUpperCase() === "B91C1C"
+    );
+  }
+
+  function lineKeyOf(route) {
+    if (!route) return "";
+    if (route.line_key) return String(route.line_key);
+    const code = String(route.short_name || "").trim();
+    if (!code) return "";
+    if (state.cityId === "bh" && isMetroRoute(route)) {
+      return `rmbh:${code}`;
+    }
+    return code;
+  }
+
+  function lineDisplayCode(ref) {
+    const s = String(ref || "").trim();
+    return /^rmbh:/i.test(s) ? s.slice(5).trim() : s;
+  }
+
+  function activeLineCityId() {
+    const r = state.lineData && state.lineData.route;
+    if (r && r.source_city) return String(r.source_city).toLowerCase();
+    if (r && state.cityId === "bh" && isMetroRoute(r)) return "rmbh";
+    return String(state.cityId || "bh").toLowerCase();
+  }
+
+  function getCombinedLines() {
+    return state.cityId === "bh" && state.metroLines.length
+      ? state.allLines.concat(state.metroLines)
+      : state.allLines;
+  }
+
   const state = {
     allLines: [],
+    metroLines: [],
+    metroLinesLoaded: false,
+    metroLinesLoading: null,
+    metroListLimit: 120,
     category: "all",
     searchQuery: "",
     favorites: loadJSON(STORAGE_FAVS, []),
-    favoriteDirections: loadJSON(STORAGE_FAV_DIRECTIONS, {}), // short_name -> { direction_key, mode_label, pc_label }
+    favoriteDirections: loadJSON(STORAGE_FAV_DIRECTIONS, {}), // line_key -> { direction_key, mode_label, pc_label }
     startupLines: loadJSON(STORAGE_STARTUP_LINES, []),
     recent: loadJSON(STORAGE_RECENT, []),
     myStops: loadJSON(STORAGE_MY_STOPS, {}), // direction_key -> { stop_name, street_name, seq, lat, lon, time_offset_min }
@@ -62,6 +114,9 @@
     // v1.5.0 — Como Chegar, Perto de Mim, Explore BH, Share e Tempo Real PBH
     exploreData: null,
     stopsIndex: null,
+    metroStopsIndex: null,
+    mergedStopsIndex: null,
+    includeMetroInRouting: true,
     stopsCatalog: null,
     routeOrigin: null,
     routeDest: null,
@@ -149,6 +204,7 @@
     quickTitle: $("quick-access-title"),
     quickChips: $("quick-access-chips"),
     countAll: $("count-all"),
+    countMetro: $("count-metro"),
     linesResultLabel: $("lines-result-label"),
     feedBadgeInline: $("feed-badge-inline"),
     linesList: $("lines-list"),
@@ -242,10 +298,14 @@
     routeDestInput: $("route-dest-input"),
     routeDestResults: $("route-dest-results"),
     routeQuickDests: $("route-quick-dests"),
+    routeMetroToggleWrap: $("route-metro-toggle-wrap"),
+    routeIncludeMetro: $("route-include-metro"),
     btnPlanRoute: $("btn-plan-route"),
     routeResults: $("route-results"),
 
     // v1.5.0 — Perto de Mim
+    nearbyMetroToggleWrap: $("nearby-metro-toggle-wrap"),
+    nearbyIncludeMetro: $("nearby-include-metro"),
     btnNearbyLocate: $("btn-nearby-locate"),
     nearbyResults: $("nearby-results"),
 
@@ -546,6 +606,41 @@
     }
   }
 
+  async function fetchMetroLinesForBH() {
+    if (state.cityId !== "bh") return [];
+    if (state.metroLinesLoaded) return state.metroLines;
+    if (state.metroLinesLoading) return state.metroLinesLoading;
+    state.metroLinesLoading = (async () => {
+      try {
+        const data = await fetchStaticJSON("cities/rmbh/lines.json");
+        if (state.cityId !== "bh") return [];
+        const raw = (data && data.lines) || [];
+        state.metroLines = raw.map((l) => ({
+          ...l,
+          source_city: "rmbh",
+          is_metropolitano: 1,
+          line_key: `rmbh:${l.short_name}`,
+        }));
+        state.metroLinesLoaded = true;
+        if (el.countMetro) {
+          el.countMetro.textContent = String(state.metroLines.length);
+        }
+        renderQuickAccess();
+        if (state.currentView === "browser" && (state.searchQuery || state.category === "metropolitano" || state.category === "favorites")) {
+          renderLinesList();
+        } else if (state.searchQuery) {
+          renderSearchDropdown();
+        }
+        return state.metroLines;
+      } catch {
+        return [];
+      } finally {
+        state.metroLinesLoading = null;
+      }
+    })();
+    return state.metroLinesLoading;
+  }
+
   async function fetchAllLines() {
     try {
       const isStatic = await detectDataMode();
@@ -555,6 +650,10 @@
       el.countAll.textContent = String(state.allLines.length);
       renderQuickAccess();
       renderLinesList();
+      if (isBH) {
+        // Carrega linhas metropolitanas da RMBH em segundo plano sem atrasar a abertura de BH
+        fetchMetroLinesForBH().catch(() => null);
+      }
     } catch (err) {
       el.linesList.innerHTML = `<div class="empty-state">Não foi possível carregar as linhas de ônibus. Tente recarregar a página.</div>`;
     }
@@ -582,8 +681,30 @@
     return data;
   }
 
+  function mergeStopsIndexes(bhIdx, rmbhIdx) {
+    const bhD = (bhIdx && bhIdx.d) || [];
+    const bhS = (bhIdx && bhIdx.s) || [];
+    const mD = (rmbhIdx && rmbhIdx.d) || [];
+    const mS = (rmbhIdx && rmbhIdx.s) || [];
+    const offset = bhD.length;
+    const mergedD = bhD.concat(
+      mD.map((d) => {
+        const copy = d.slice();
+        copy[0] = `rmbh:${copy[0]}`;
+        copy[9] = "B91C1C";
+        return copy;
+      })
+    );
+    const mergedS = bhS.concat(
+      mS.map((s) => {
+        const visits = (s[3] || []).map((v) => [v[0] + offset, v[1], v[2]]);
+        return [s[0], s[1], s[2], visits];
+      })
+    );
+    return { d: mergedD, s: mergedS };
+  }
+
   async function loadStopsIndex() {
-    if (state.stopsIndex) return state.stopsIndex;
     const isStatic = await detectDataMode();
     const isBH = state.cityId === "bh";
     const city = getActiveCityObj();
@@ -592,17 +713,36 @@
       state.stopsCatalog = [];
       return state.stopsIndex;
     }
-    const data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("stops_index.json")) : await (await fetch("./api/stops-index")).json();
-    state.stopsIndex = data;
-    buildStopsCatalog();
-    return data;
+    if (!state.stopsIndex) {
+      const data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("stops_index.json")) : await (await fetch("./api/stops-index")).json();
+      state.stopsIndex = data;
+      buildStopsCatalog();
+    }
+    if (isBH && state.includeMetroInRouting) {
+      if (state.mergedStopsIndex) return state.mergedStopsIndex;
+      try {
+        if (!state.metroStopsIndex) {
+          state.metroStopsIndex = await fetchStaticJSON("cities/rmbh/stops_index.json");
+        }
+        if (state.metroStopsIndex && Array.isArray(state.metroStopsIndex.s)) {
+          state.mergedStopsIndex = mergeStopsIndexes(state.stopsIndex, state.metroStopsIndex);
+          buildStopsCatalog(state.mergedStopsIndex);
+          return state.mergedStopsIndex;
+        }
+      } catch {
+        // Sem cache/rede para RMBH: mantém operação normal com base municipal de BH
+      }
+    }
+    return state.stopsIndex;
   }
 
-  function buildStopsCatalog() {
-    if (!state.stopsIndex || !Array.isArray(state.stopsIndex.s)) return;
+  function buildStopsCatalog(sourceIndex = null) {
+    const idx = sourceIndex || state.stopsIndex;
+    if (!idx || !Array.isArray(idx.s)) return;
     // Cria catálogo compacto de estações, praças e avenidas principais para autocomplete instantâneo offline
     const seen = new Map();
-    const stops = state.stopsIndex.s;
+    const stops = idx.s;
+    const cityName = getActiveCityObj().name || "BH";
     for (let i = 0; i < stops.length; i++) {
       const s = stops[i];
       const name = String(s[2] || "").trim();
@@ -612,13 +752,16 @@
       if (!key || key.length < 4) continue;
       const prev = seen.get(key);
       const visitsLen = (s[3] || []).length;
+      const isTerminal = /terminal|esta[cç][aã]o/i.test(cleanStreet);
       if (!prev || visitsLen > prev.score) {
         seen.set(key, {
           label: cleanStreet,
-          sub: `Ponto de ônibus em ${getActiveCityObj().name || "BH"} (${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`,
+          sub: isTerminal && state.cityId === "bh"
+            ? `Terminal / Estação (BH e RMBH • ${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`
+            : `Ponto de ônibus em ${cityName} (${visitsLen} ${visitsLen === 1 ? "sentido" : "sentidos"})`,
           lat: s[0],
           lon: s[1],
-          score: visitsLen,
+          score: visitsLen + (isTerminal ? 12 : 0),
           norm: key,
           kind: "stop",
         });
@@ -714,7 +857,9 @@
   }
 
   async function openLine(shortName, pushHistory = true, preferredDirKey = null) {
-    const code = String(shortName || "").trim();
+    const ref = parseLineRef(shortName);
+    const code = ref.code;
+    const lineKey = ref.key;
     if (!code) return;
 
     stopLiveBusPolling(true);
@@ -731,10 +876,12 @@
     hideAllViews();
     el.viewLine.classList.remove("hidden");
     updateAppModeNavUI("line");
-    renderStartupLinesBar(code);
+    renderStartupLinesBar(lineKey);
     window.scrollTo({ top: 0, behavior: "instant" });
 
     el.detailLineBadge.textContent = code;
+    el.detailLineBadge.classList.remove("suplementar", "move-bus", "metropolitano");
+    if (ref.isMetro) el.detailLineBadge.classList.add("metropolitano");
     el.detailLineName.textContent = "Carregando quadro de horários...";
     el.detailLineMeta.innerHTML = "";
     if (el.directionDropdownTrigger) {
@@ -743,13 +890,16 @@
     }
     el.directionTabs.innerHTML = "";
     el.directionTabs.classList.add("hidden");
-    el.scheduleGrid.innerHTML = `<div class="loading-box">Buscando horários oficiais (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")})...</div>`;
+    const loadingAgency = ref.sourceCity === "rmbh"
+      ? "SEINFRA / DER-MG (RMBH)"
+      : getActiveCityObj().agency || "SUMOB/BHTrans";
+    el.scheduleGrid.innerHTML = `<div class="loading-box">Buscando horários oficiais (${escapeHtml(loadingAgency)})...</div>`;
 
     if (pushHistory) {
       try {
         const url = new URL(window.location.href);
-        url.searchParams.set("linha", code);
-        window.history.pushState({ linha: code }, "", url.toString());
+        url.searchParams.set("linha", lineKey);
+        window.history.pushState({ linha: lineKey }, "", url.toString());
       } catch {
         // ignore in restricted webviews
       }
@@ -758,8 +908,11 @@
     try {
       const isStatic = await detectDataMode();
       const isBH = state.cityId === "bh";
+      const isMetroLoad = ref.sourceCity === "rmbh";
       let data;
-      if (isStatic || !isBH) {
+      if (isMetroLoad) {
+        data = await fetchStaticJSON(`cities/rmbh/lines/${encodeURIComponent(safeLineFilename(code))}.json`);
+      } else if (isStatic || !isBH) {
         data = await fetchStaticJSON(cityDataPath(`lines/${encodeURIComponent(safeLineFilename(code))}.json`));
       } else {
         const endpoint = `./api/lines/${encodeURIComponent(code)}`;
@@ -773,12 +926,23 @@
         data = await res.json();
       }
 
+      if (data && data.route) {
+        if (isMetroLoad) {
+          data.route.source_city = "rmbh";
+          data.route.is_metropolitano = 1;
+          data.route.line_key = state.cityId === "bh" ? `rmbh:${data.route.short_name}` : data.route.short_name;
+        } else {
+          data.route.line_key = data.route.short_name;
+        }
+      }
+
       state.lineData = data;
       state.itineraryCache = data.itineraries ? { ...data.itineraries } : {};
       const bh = getBHNow();
 
       // Seleciona sentido preferido (se veio do Como Chegar), modalidade salva da linha favorita ou primeiro disponível
-      const savedFavDir = resolveSavedFavoriteDirection(code, data.directions || []);
+      const resolvedKey = lineKeyOf(data.route);
+      const savedFavDir = resolveSavedFavoriteDirection(resolvedKey, data.directions || []);
       if (preferredDirKey && data.directions.some((d) => d.direction_key === preferredDirKey)) {
         state.activeDirectionKey = preferredDirKey;
       } else if (savedFavDir) {
@@ -809,13 +973,30 @@
       // Carrega relatos em tempo real dos passageiros para esta linha
       refreshLineReports();
 
-      // Pré-carrega o itinerário em segundo plano (se modo API de BH)
-      if (!isStatic && isBH && state.activeDirectionKey) {
+      // Pré-carrega o itinerário em segundo plano (se modo API de BH e linha municipal)
+      if (!isStatic && isBH && !isMetroLoad && state.activeDirectionKey) {
         loadItinerary(state.activeDirectionKey);
       }
     } catch (err) {
+      state.lineData = null;
+      if (el.btnLiveBusGps && ref.isMetro) {
+        el.btnLiveBusGps.classList.add("hidden");
+      }
+      if (ref.sourceCity === "rmbh") {
+        if (el.btnSumobOfficial) {
+          el.btnSumobOfficial.href = "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte";
+        }
+        if (el.btnOfficialComplaint) {
+          el.btnOfficialComplaint.href = "https://www.der.mg.gov.br/institucional/legislacao/13-servicos/1311-obter-informacoes-sobre-transporte-coletivo-metropolitano";
+          el.btnOfficialComplaint.textContent = "🏛️ Registrar reclamação ou sugestão (DER-MG / 162) ↗";
+        }
+        if (el.btnOfficialOmbudsman) {
+          el.btnOfficialOmbudsman.href = "https://www.ouvidoriageral.mg.gov.br/";
+          el.btnOfficialOmbudsman.textContent = "Ouvidoria MG (162) ↗";
+        }
+      }
       el.detailLineName.textContent = `Linha ${code} não encontrada`;
-      el.scheduleGrid.innerHTML = `<div class="empty-state">Não encontramos a linha <strong>${escapeHtml(code)}</strong> na base de <strong>${escapeHtml(getActiveCityObj().name || "Belo Horizonte")}</strong> (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")}). Tente selecionar pela lista.</div>`;
+      el.scheduleGrid.innerHTML = `<div class="empty-state">Não encontramos a linha <strong>${escapeHtml(code)}</strong> na base de <strong>${escapeHtml(ref.sourceCity === "rmbh" ? "Grande BH / Metropolitano" : getActiveCityObj().name || "Belo Horizonte")}</strong> (${escapeHtml(loadingAgency)}). Tente selecionar pela lista.</div>`;
     }
   }
 
@@ -864,12 +1045,16 @@
   }
 
   function addRecentLine(route) {
+    const key = lineKeyOf(route);
     const item = {
       short_name: route.short_name,
+      line_key: key,
       long_name: route.long_name,
       is_suplementar: route.is_suplementar,
+      is_metropolitano: isMetroRoute(route) ? 1 : 0,
+      source_city: route.source_city || (isMetroRoute(route) ? "rmbh" : state.cityId),
     };
-    state.recent = [item, ...state.recent.filter((r) => r.short_name !== item.short_name)].slice(0, 8);
+    state.recent = [item, ...state.recent.filter((r) => (r.line_key || r.short_name) !== key)].slice(0, 8);
     saveJSON(storageKeyForCity(STORAGE_RECENT, state.cityId), state.recent);
   }
 
@@ -917,24 +1102,27 @@
       return;
     }
     const activeCode =
-      forcedActiveCode || (state.lineData && state.lineData.route && state.lineData.route.short_name) || "";
+      forcedActiveCode || (state.lineData && state.lineData.route && lineKeyOf(state.lineData.route)) || "";
     el.startupLinesBar.classList.remove("hidden");
     el.startupLinesChips.innerHTML = state.startupLines
       .map((code) => {
         const isAct = code === activeCode;
-        return `<button class="startup-line-chip ${isAct ? "active" : ""}" type="button" data-startup-open="${escapeHtml(code)}">${escapeHtml(code)}</button>`;
+        const isMetro = /^rmbh:/i.test(code);
+        const label = lineDisplayCode(code);
+        return `<button class="startup-line-chip ${isAct ? "active" : ""}" type="button" data-startup-open="${escapeHtml(code)}">${escapeHtml(label)}${isMetro ? ' <span class="metro-tag-mini">RMBH</span>' : ""}</button>`;
       })
       .join("");
   }
 
   function showFavStartupPrompt(shortName) {
     if (!el.favStartupPrompt || !el.favStartupPromptText) return;
+    const disp = lineDisplayCode(shortName);
     const alreadyPinned = state.startupLines.includes(shortName);
     if (alreadyPinned) {
-      el.favStartupPromptText.textContent = `★ Linha ${shortName} já está marcada para abrir na tela principal!`;
+      el.favStartupPromptText.textContent = `★ Linha ${disp} já está marcada para abrir na tela principal!`;
       if (el.btnPromptPinStartup) el.btnPromptPinStartup.classList.add("hidden");
     } else {
-      el.favStartupPromptText.textContent = `★ Linha ${shortName} favoritada! Deseja abrir esta linha direto na tela principal ao iniciar o app?`;
+      el.favStartupPromptText.textContent = `★ Linha ${disp} favoritada! Deseja abrir esta linha direto na tela principal ao iniciar o app?`;
       if (el.btnPromptPinStartup) {
         el.btnPromptPinStartup.classList.remove("hidden");
         el.btnPromptPinStartup.dataset.code = shortName;
@@ -954,8 +1142,9 @@
         "Nenhuma linha fixada. O app abrirá na lista geral de linhas.";
       return;
     }
-    const primary = state.startupLines[0];
-    const others = state.startupLines.slice(1);
+    const fmt = (c) => (/^rmbh:/i.test(c) ? `${lineDisplayCode(c)} RMBH` : c);
+    const primary = fmt(state.startupLines[0]);
+    const others = state.startupLines.slice(1).map(fmt);
     el.settingsStartupSummary.innerHTML = others.length
       ? `Abre direto na linha <strong>${escapeHtml(primary)}</strong> (e acesso rápido para <strong>${others.map(escapeHtml).join(", ")}</strong>).`
       : `Abre automaticamente direto na linha <strong>${escapeHtml(primary)}</strong> ao iniciar o app.`;
@@ -976,7 +1165,7 @@
 
   function renderStartupModalList() {
     if (!el.startupCandidatesList) return;
-    const byCode = new Map(state.allLines.map((l) => [l.short_name, l]));
+    const byCode = new Map(getCombinedLines().map((l) => [lineKeyOf(l), l]));
     const codes = [];
     const seen = new Set();
 
@@ -990,7 +1179,7 @@
     // 1. Linhas já fixadas (na ordem exata)
     state.startupLines.forEach(addCode);
     // 2. Linha aberta atualmente
-    if (state.lineData && state.lineData.route) addCode(state.lineData.route.short_name);
+    if (state.lineData && state.lineData.route) addCode(lineKeyOf(state.lineData.route));
     // 3. Demais favoritas
     state.favorites.forEach(addCode);
 
@@ -1002,7 +1191,9 @@
     el.startupCandidatesList.innerHTML = codes
       .map((code) => {
         const line = byCode.get(code);
-        const name = line ? line.long_name : `Linha ${code}`;
+        const disp = lineDisplayCode(code);
+        const isMetro = /^rmbh:/i.test(code) || isMetroRoute(line);
+        const name = line ? line.long_name : `Linha ${disp}`;
         const pinIdx = state.startupLines.indexOf(code);
         const isPinned = pinIdx >= 0;
         const isPrimary = pinIdx === 0;
@@ -1014,9 +1205,9 @@
 
         return `
           <div class="startup-candidate-row ${isPinned ? "is-pinned" : ""}">
-            <input class="startup-candidate-check" type="checkbox" ${isPinned ? "checked" : ""} data-startup-toggle="${escapeHtml(code)}" aria-label="Marcar linha ${escapeHtml(code)} para tela principal" />
+            <input class="startup-candidate-check" type="checkbox" ${isPinned ? "checked" : ""} data-startup-toggle="${escapeHtml(code)}" aria-label="Marcar linha ${escapeHtml(disp)} para tela principal" />
             <div class="startup-candidate-info" data-startup-toggle="${escapeHtml(code)}">
-              <span class="startup-candidate-title">${escapeHtml(code)} — ${escapeHtml(name)}</span>
+              <span class="startup-candidate-title">${escapeHtml(disp)}${isMetro ? ' <span class="metro-tag-mini">RMBH</span>' : ""} — ${escapeHtml(name)}</span>
               <span class="startup-candidate-sub">${isPrimary ? "Abre automaticamente ao iniciar o app" : isPinned ? "Fixada no topo em 1 toque" : "Toque para fixar na tela principal"}</span>
             </div>
             ${rightHtml}
@@ -1033,7 +1224,7 @@
       el.startupSearchResults.classList.add("hidden");
       return;
     }
-    const matches = state.allLines
+    const matches = getCombinedLines()
       .filter((l) => normalizeText(`${l.short_name} ${l.long_name}`).includes(q))
       .slice(0, 8);
     if (!matches.length) {
@@ -1043,11 +1234,13 @@
     }
     el.startupSearchResults.innerHTML = matches
       .map((l) => {
-        const pinned = state.startupLines.includes(l.short_name);
+        const key = lineKeyOf(l);
+        const isMetro = isMetroRoute(l);
+        const pinned = state.startupLines.includes(key);
         return `
-          <button class="startup-search-item" type="button" data-startup-add="${escapeHtml(l.short_name)}">
+          <button class="startup-search-item" type="button" data-startup-add="${escapeHtml(key)}">
             <span class="startup-search-code">${escapeHtml(l.short_name)}</span>
-            <span class="startup-search-name">${escapeHtml(l.long_name)}</span>
+            <span class="startup-search-name">${isMetro ? '<span class="metro-tag-mini">RMBH</span> ' : ""}${escapeHtml(l.long_name)}</span>
             <span style="font-size:0.72rem;font-weight:800;color:#0F5C91;">${pinned ? "✓ Fixada" : "+ Fixar"}</span>
           </button>
         `;
@@ -1060,7 +1253,7 @@
     const code = String(shortName || "").trim();
     if (!code || !dirKey) return;
     if (!state.favorites.includes(code) && !state.startupLines.includes(code)) return;
-    const dirs = (state.lineData && state.lineData.route && state.lineData.route.short_name === code && state.lineData.directions) || [];
+    const dirs = (state.lineData && state.lineData.route && lineKeyOf(state.lineData.route) === code && state.lineData.directions) || [];
     const dirObj = dirs.find((d) => d.direction_key === dirKey) || null;
     state.favoriteDirections[code] = {
       direction_key: dirKey,
@@ -1094,48 +1287,50 @@
   }
 
   function toggleFavorite(shortName) {
-    const idx = state.favorites.indexOf(shortName);
+    const key = String(shortName || "").trim();
+    if (!key) return;
+    const idx = state.favorites.indexOf(key);
     let added = false;
     if (idx >= 0) {
       state.favorites.splice(idx, 1);
-      if (state.favoriteDirections && state.favoriteDirections[shortName]) {
-        delete state.favoriteDirections[shortName];
+      if (state.favoriteDirections && state.favoriteDirections[key]) {
+        delete state.favoriteDirections[key];
         saveJSON(storageKeyForCity(STORAGE_FAV_DIRECTIONS, state.cityId), state.favoriteDirections);
       }
-      if (state.startupLines.includes(shortName)) {
-        unpinStartupLine(shortName);
+      if (state.startupLines.includes(key)) {
+        unpinStartupLine(key);
       }
       hideFavStartupPrompt();
     } else {
-      state.favorites.unshift(shortName);
+      state.favorites.unshift(key);
       added = true;
       // Já salva o sentido / modalidade atualmente selecionado na tela para esta linha favorita
       if (
         state.lineData &&
         state.lineData.route &&
-        state.lineData.route.short_name === shortName &&
+        lineKeyOf(state.lineData.route) === key &&
         state.activeDirectionKey
       ) {
-        saveFavoriteDirection(shortName, state.activeDirectionKey);
+        saveFavoriteDirection(key, state.activeDirectionKey);
       }
     }
     saveJSON(storageKeyForCity(STORAGE_FAVS, state.cityId), state.favorites);
     updateFavoriteButton();
     renderQuickAccess();
     if (added) {
-      showFavStartupPrompt(shortName);
+      showFavStartupPrompt(key);
     }
   }
 
   function updateFavoriteButton() {
     if (!state.lineData) return;
-    const isFav = state.favorites.includes(state.lineData.route.short_name);
+    const isFav = state.favorites.includes(lineKeyOf(state.lineData.route));
     el.btnFavorite.classList.toggle("active", isFav);
     el.btnFavorite.setAttribute("aria-pressed", String(isFav));
   }
 
   function renderQuickAccess() {
-    const byCode = new Map(state.allLines.map((l) => [l.short_name, l]));
+    const byCode = new Map(getCombinedLines().map((l) => [lineKeyOf(l), l]));
     const items = [];
     const seen = new Set();
 
@@ -1147,10 +1342,11 @@
       }
     }
     for (const rec of state.recent) {
-      const l = byCode.get(rec.short_name);
-      if (l && !seen.has(l.short_name)) {
+      const rKey = rec.line_key || rec.short_name;
+      const l = byCode.get(rKey);
+      if (l && !seen.has(rKey)) {
         items.push({ ...l, isFav: false });
-        seen.add(l.short_name);
+        seen.add(rKey);
       }
     }
 
@@ -1173,15 +1369,18 @@
     el.quickSection.classList.remove("hidden");
     el.quickTitle.textContent = isSuggested ? "Linhas populares em BH" : "Favoritas & Recentes";
     el.quickChips.innerHTML = items
-      .map(
-        (l) => `
-        <button class="quick-chip" type="button" data-code="${escapeHtml(l.short_name)}">
+      .map((l) => {
+        const key = lineKeyOf(l);
+        const isMetro = isMetroRoute(l);
+        return `
+        <button class="quick-chip" type="button" data-code="${escapeHtml(key)}">
           ${l.isFav ? '<span class="quick-chip-star">★</span>' : ""}
           <span class="quick-chip-code">${escapeHtml(l.short_name)}</span>
+          ${isMetro ? '<span class="metro-tag-mini">RMBH</span>' : ""}
           <span class="quick-chip-name">${escapeHtml(l.long_name)}</span>
         </button>
-      `
-      )
+      `;
+      })
       .join("");
   }
 
@@ -1192,6 +1391,7 @@
 
   function routePillClass(route) {
     if (!route) return "";
+    if (isMetroRoute(route)) return "metropolitano";
     if (route.is_suplementar) return "suplementar";
     if (isMoveRoute(route)) return "move-bus";
     return "";
@@ -1199,6 +1399,9 @@
 
   function routeFleetLabel(route) {
     if (!route) return "Convencional";
+    if (isMetroRoute(route)) {
+      return route.is_integration ? "Metropolitano • Integração" : "Metropolitano RMBH";
+    }
     if (route.is_suplementar) return "Suplementar";
     if (isMoveRoute(route)) return "MOVE";
     return "Alimentadora / Conv.";
@@ -1207,15 +1410,29 @@
   function filterLines(query, category) {
     const q = (query || "").trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const isBH = state.cityId === "bh";
 
-    let list = state.allLines.filter((l) => {
-      if (category === "move" && !isMoveRoute(l)) return false;
-      if (category === "convencional" && (l.is_suplementar || isMoveRoute(l))) return false;
-      if (category === "suplementar" && !l.is_suplementar) return false;
-      if (category === "favorites" && !state.favorites.includes(l.short_name)) return false;
+    let source;
+    if (category === "metropolitano") {
+      source = state.metroLines;
+    } else if (category === "favorites") {
+      source = getCombinedLines();
+    } else if (tokens.length > 0 && category === "all" && isBH && state.metroLines.length) {
+      source = getCombinedLines();
+    } else {
+      source = state.allLines;
+    }
+
+    let list = source.filter((l) => {
+      const metro = isMetroRoute(l);
+      if (category === "move" && (metro || !isMoveRoute(l))) return false;
+      if (category === "convencional" && (metro || l.is_suplementar || isMoveRoute(l))) return false;
+      if (category === "suplementar" && (metro || !l.is_suplementar)) return false;
+      if (category === "metropolitano" && !metro) return false;
+      if (category === "favorites" && !state.favorites.includes(lineKeyOf(l))) return false;
 
       if (tokens.length) {
-        const hay = `${l.short_name} ${l.long_name}`.toLowerCase();
+        const hay = `${l.short_name} ${l.long_name} ${l.operator_name || ""} ${metro ? "metropolitano rmbh integracao" : ""}`.toLowerCase();
         for (const tok of tokens) {
           if (!hay.includes(tok)) return false;
         }
@@ -1225,17 +1442,33 @@
 
     if (q) {
       list = list.slice().sort((a, b) => {
-        const sa = a.short_name.toLowerCase();
-        const sb = b.short_name.toLowerCase();
+        const sa = String(a.short_name || "").toLowerCase();
+        const sb = String(b.short_name || "").toLowerCase();
         const ra = sa === q ? 0 : sa.startsWith(q) ? 1 : sa.includes(q) ? 2 : 3;
         const rb = sb === q ? 0 : sb.startsWith(q) ? 1 : sb.includes(q) ? 2 : 3;
-        return ra - rb;
+        if (ra !== rb) return ra - rb;
+        const ca = isMetroRoute(a) ? (a.is_integration ? 1 : 2) : 0;
+        const cb = isMetroRoute(b) ? (b.is_integration ? 1 : 2) : 0;
+        return ca - cb;
+      });
+    } else if (category === "metropolitano") {
+      list = list.slice().sort((a, b) => {
+        const ia = a.is_integration ? 0 : 1;
+        const ib = b.is_integration ? 0 : 1;
+        return ia - ib;
       });
     }
     return list;
   }
 
   function renderLinesList() {
+    if (state.category === "metropolitano" && state.cityId === "bh" && !state.metroLinesLoaded) {
+      el.linesResultLabel.textContent = "Carregando linhas metropolitanas da RMBH...";
+      el.linesList.innerHTML = `<div class="loading-box">Baixando índice oficial das linhas metropolitanas (SEINFRA / DER-MG)...</div>`;
+      fetchMetroLinesForBH().catch(() => null);
+      return;
+    }
+
     const filtered = filterLines(state.searchQuery, state.category);
     const total = filtered.length;
 
@@ -1243,6 +1476,8 @@
       el.linesResultLabel.textContent = `${total} ${total === 1 ? "linha encontrada" : "linhas encontradas"} para "${state.searchQuery}"`;
     } else if (state.category === "favorites") {
       el.linesResultLabel.textContent = `${total} ${total === 1 ? "linha favorita" : "linhas favoritas"}`;
+    } else if (state.category === "metropolitano") {
+      el.linesResultLabel.textContent = `${total} linhas metropolitanas da RMBH — integração primeiro`;
     } else {
       el.linesResultLabel.textContent = `${total} linhas disponíveis — toque para ver horários`;
     }
@@ -1255,17 +1490,23 @@
       return;
     }
 
-    el.linesList.innerHTML = filtered
+    const shouldPaginate = state.category === "metropolitano" && !state.searchQuery && total > state.metroListLimit;
+    const visible = shouldPaginate ? filtered.slice(0, state.metroListLimit) : filtered;
+
+    const cardsHtml = visible
       .map((l) => {
-        const isFav = state.favorites.includes(l.short_name);
+        const key = lineKeyOf(l);
+        const isFav = state.favorites.includes(key);
+        const isMetro = isMetroRoute(l);
         const typeLabel = routeFleetLabel(l);
-        const fareTxt = formatFare(l.fare);
+        const fareTxt = isMetro && Number(l.fare || 0) <= 0 ? "" : formatFare(l.fare);
         return `
-          <button class="line-row-card" type="button" data-code="${escapeHtml(l.short_name)}" role="listitem">
+          <button class="line-row-card" type="button" data-code="${escapeHtml(key)}" role="listitem">
             <span class="line-pill ${routePillClass(l)}">${escapeHtml(l.short_name)}</span>
             <span class="line-row-info">
               <span class="line-row-name">${escapeHtml(l.long_name)}</span>
               <span class="line-row-sub">
+                ${isMetro ? '<span class="metro-tag-mini">RMBH</span>' : ""}
                 <span>${typeLabel}</span>
                 ${fareTxt ? `<span>•</span><span class="line-row-fare">${fareTxt}</span>` : ""}
                 ${isFav ? `<span>• ★</span>` : ""}
@@ -1276,6 +1517,12 @@
         `;
       })
       .join("");
+
+    const moreHtml = shouldPaginate
+      ? `<button class="btn-load-more-metro" type="button" data-load-more-metro="1">Mostrar mais linhas metropolitanas (${total - visible.length} restantes)</button>`
+      : "";
+
+    el.linesList.innerHTML = cardsHtml + moreHtml;
   }
 
   function renderSearchDropdown() {
@@ -1291,17 +1538,20 @@
       return;
     }
     el.searchDropdown.innerHTML = matches
-      .map(
-        (l) => `
-        <button class="dropdown-item" type="button" data-code="${escapeHtml(l.short_name)}" role="option">
+      .map((l) => {
+        const key = lineKeyOf(l);
+        const isMetro = isMetroRoute(l);
+        const fareTxt = isMetro && Number(l.fare || 0) <= 0 ? "" : formatFare(l.fare);
+        return `
+        <button class="dropdown-item" type="button" data-code="${escapeHtml(key)}" role="option">
           <span class="line-pill ${routePillClass(l)}">${escapeHtml(l.short_name)}</span>
           <span class="line-row-info">
             <span class="line-row-name">${escapeHtml(l.long_name)}</span>
-            <span class="line-row-sub">${routeFleetLabel(l)} ${l.fare ? "• " + formatFare(l.fare) : ""}</span>
+            <span class="line-row-sub">${isMetro ? '<span class="metro-tag-mini">RMBH</span> ' : ""}${routeFleetLabel(l)} ${fareTxt ? "• " + fareTxt : ""}</span>
           </span>
         </button>
-      `
-      )
+      `;
+      })
       .join("");
     el.searchDropdown.classList.remove("hidden");
   }
@@ -1319,14 +1569,42 @@
 
   function renderLineHeader() {
     const { route, directions } = state.lineData;
+    const isMetroLine = isMetroRoute(route);
+    const city = getActiveCityObj();
 
     el.detailLineBadge.textContent = route.short_name;
-    el.detailLineBadge.classList.remove("suplementar", "move-bus");
+    el.detailLineBadge.classList.remove("suplementar", "move-bus", "metropolitano");
     const pCls = routePillClass(route);
     if (pCls) el.detailLineBadge.classList.add(pCls);
 
     el.detailLineName.textContent = route.long_name;
-    el.btnSumobOfficial.href = route.sumob_url || "https://portalsumob.pbh.gov.br/quadrodehorario";
+    el.btnSumobOfficial.href = isMetroLine
+      ? route.sumob_url || "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte"
+      : route.sumob_url || city.official_portal_url || "https://portalsumob.pbh.gov.br/quadrodehorario";
+
+    // Ajusta disponibilidade de GPS ao vivo e canais de ouvidoria conforme a linha aberta (BH vs RMBH)
+    if (el.btnLiveBusGps) {
+      el.btnLiveBusGps.classList.toggle("hidden", isMetroLine || !city.has_realtime_gps);
+    }
+    if (isMetroLine && el.liveBusStatus) {
+      el.liveBusStatus.classList.add("hidden");
+    }
+    if (el.btnOfficialComplaint) {
+      el.btnOfficialComplaint.href = isMetroLine
+        ? "https://www.der.mg.gov.br/institucional/legislacao/13-servicos/1311-obter-informacoes-sobre-transporte-coletivo-metropolitano"
+        : city.complaint_url || "https://servicos.pbh.gov.br/";
+      el.btnOfficialComplaint.textContent = isMetroLine
+        ? "🏛️ Registrar reclamação ou sugestão (DER-MG / 162) ↗"
+        : `🏛️ ${city.complaint_label || "Registrar reclamação ou sugestão"} ↗`;
+    }
+    if (el.btnOfficialOmbudsman) {
+      el.btnOfficialOmbudsman.href = isMetroLine
+        ? "https://www.ouvidoriageral.mg.gov.br/"
+        : city.ombudsman_url || "https://prefeitura.pbh.gov.br/ouvidoria";
+      el.btnOfficialOmbudsman.textContent = isMetroLine
+        ? "Ouvidoria MG (162) ↗"
+        : `${city.ombudsman_label || "Ouvidoria"} ↗`;
+    }
 
     const activeDir = directions.find((d) => d.direction_key === state.activeDirectionKey);
     const pills = [];
@@ -1334,12 +1612,12 @@
     if (activeDir && activeDir.mode_label && activeDir.mode_label !== "Principal") {
       pills.push(`<span class="meta-chip">${modeIconPrefix(activeDir.service_mode)}${escapeHtml(activeDir.mode_label)}</span>`);
     }
-    if (route.fare !== null && route.fare !== undefined) {
+    if (route.fare !== null && route.fare !== undefined && Number(route.fare) > 0) {
       pills.push(`<span class="meta-chip fare">${formatFare(route.fare)}</span>`);
     }
     el.detailLineMeta.innerHTML = pills.join("");
 
-    // Renderiza a arte pequena do ônibus real da linha (MOVE / Alimentadora cinza e azul / Suplementar)
+    // Renderiza a arte pequena do ônibus real da linha (MOVE / Alimentadora / Suplementar / Metropolitano RMBH)
     if (el.busFleetStrip && window.MEUBUSAO_BUS_ART) {
       const fleet = window.MEUBUSAO_BUS_ART.getFleetMeta(route);
       el.busFleetStrip.className = `bus-fleet-strip ${fleet.cssClass}`;
@@ -1353,7 +1631,7 @@
     }
 
     updateFavoriteButton();
-    renderStartupLinesBar(route.short_name);
+    renderStartupLinesBar(lineKeyOf(route));
 
     const showModePill = directions.length > 1 || (activeDir && activeDir.service_mode !== "paradora");
     const hasMultipleDirs = directions.length > 1;
@@ -2593,7 +2871,8 @@
 
   function startMyStopLiveGps(myStop) {
     stopMyStopGpsPolling();
-    if (!getActiveCityObj().has_realtime_gps) {
+    const isMetroLine = Boolean(state.lineData && isMetroRoute(state.lineData.route));
+    if (!getActiveCityObj().has_realtime_gps || isMetroLine) {
       const slot = $("my-stop-live-gps-slot");
       if (slot) slot.innerHTML = "";
       return;
@@ -2632,7 +2911,7 @@
 
   function startLiveBusPolling() {
     stopLiveBusPolling(false);
-    if (!getActiveCityObj().has_realtime_gps) return;
+    if (!getActiveCityObj().has_realtime_gps || (state.lineData && isMetroRoute(state.lineData.route))) return;
     ensureLiveVisibilityListener();
     if (!state.liveBusEnabled || state.currentView !== "line" || state.activeTab !== "map") return;
     fetchAndRenderLiveBuses(false);
@@ -2647,7 +2926,7 @@
   }
 
   function toggleLiveBusGps() {
-    if (!state.lineData || !getActiveCityObj().has_realtime_gps) return;
+    if (!state.lineData || !getActiveCityObj().has_realtime_gps || isMetroRoute(state.lineData.route)) return;
     state.liveBusEnabled = !state.liveBusEnabled;
     if (el.btnLiveBusGps) el.btnLiveBusGps.classList.toggle("active", state.liveBusEnabled);
     if (state.liveBusEnabled) {
@@ -2908,6 +3187,12 @@
 
     // Seleção de linha (lista, chips rápidos, dropdown)
     el.linesList.addEventListener("click", (e) => {
+      const moreBtn = e.target.closest("[data-load-more-metro]");
+      if (moreBtn) {
+        state.metroListLimit += 120;
+        renderLinesList();
+        return;
+      }
       const btn = e.target.closest("[data-code]");
       if (btn) openLine(btn.dataset.code);
     });
@@ -2931,6 +3216,9 @@
     document.querySelectorAll(".filter-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
         state.category = pill.dataset.cat;
+        if (state.category === "metropolitano") {
+          state.metroListLimit = 120;
+        }
         document.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
         renderLinesList();
       });
@@ -2938,16 +3226,16 @@
 
     // Favorito
     el.btnFavorite.addEventListener("click", () => {
-      if (state.lineData) toggleFavorite(state.lineData.route.short_name);
+      if (state.lineData) toggleFavorite(lineKeyOf(state.lineData.route));
     });
 
     // Prompt rápido ao favoritar: fixar na tela principal ou escolher outras linhas
     if (el.btnPromptPinStartup) {
       el.btnPromptPinStartup.addEventListener("click", () => {
-        const code = el.btnPromptPinStartup.dataset.code || (state.lineData && state.lineData.route.short_name);
+        const code = el.btnPromptPinStartup.dataset.code || (state.lineData && lineKeyOf(state.lineData.route));
         if (code) {
           pinStartupLine(code, true);
-          el.favStartupPromptText.textContent = `📌 Pronto! A linha ${code} agora abre direto na tela principal ao iniciar o app.`;
+          el.favStartupPromptText.textContent = `📌 Pronto! A linha ${lineDisplayCode(code)} agora abre direto na tela principal ao iniciar o app.`;
           el.btnPromptPinStartup.classList.add("hidden");
         }
       });
@@ -3055,7 +3343,7 @@
       state.tripLeg = "ida";
       state.selectedSlotIndex = null;
       if (state.lineData && state.lineData.route) {
-        saveFavoriteDirection(state.lineData.route.short_name, state.activeDirectionKey);
+        saveFavoriteDirection(lineKeyOf(state.lineData.route), state.activeDirectionKey);
       }
       // Se o dia ativo não tem partidas nessa modalidade (ex.: Direta só roda em Dia Útil), alterna para o primeiro dia com partidas
       const sched = (state.lineData && state.lineData.schedules[state.activeDirectionKey]) || {};
@@ -3955,7 +4243,7 @@
     el.routeResults.innerHTML = `<div class="loading-box">Analisando linhas e pontos de ${escapeHtml(getActiveCityObj().name || "Belo Horizonte")} (${escapeHtml(getActiveCityObj().agency || "SUMOB/BHTrans")})...</div>`;
 
     try {
-      await Promise.all([loadExploreData().catch(() => null), loadStopsIndex()]);
+      const [, stopsIdx] = await Promise.all([loadExploreData().catch(() => null), loadStopsIndex()]);
       const origin = await resolvePlaceFromInput("origin");
       const dest = await resolvePlaceFromInput("dest");
 
@@ -3968,7 +4256,7 @@
         return;
       }
 
-      const plan = window.MEUBUSAO_GEO.planBusRoutes(state.stopsIndex, origin, dest);
+      const plan = window.MEUBUSAO_GEO.planBusRoutes(stopsIdx, origin, dest);
       const gmapsTransitUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${dest.lat},${dest.lon}&travelmode=transit`;
 
       if (!plan.direct.length && !plan.transfers.length) {
@@ -3984,17 +4272,23 @@
       }
 
       const parts = [];
+      const routePillMeta = (opt) => {
+        const isMetro = Boolean(opt && (opt.is_metropolitano || /^rmbh:/i.test(String(opt.short_name || ""))));
+        const pillCls = isMetro ? "metropolitano" : opt.is_suplementar ? "suplementar" : opt.color === "BED000" ? "move-bus" : "";
+        const disp = lineDisplayCode(opt.short_name);
+        return { isMetro, pillCls, disp, badgeHtml: isMetro ? ' <span class="metro-tag-mini">RMBH</span>' : "" };
+      };
 
       if (plan.direct.length > 0) {
         parts.push(`<div class="route-section-title">🟢 Ônibus Diretos (${plan.direct.length} ${plan.direct.length === 1 ? "opção" : "opções"} — sem baldeação)</div>`);
         plan.direct.forEach((opt) => {
-          const pillCls = opt.is_suplementar ? "suplementar" : opt.color === "BED000" ? "move-bus" : "";
+          const pm = routePillMeta(opt);
           const modeTxt = opt.mode_label && opt.mode_label !== "Principal" ? ` • ${opt.mode_label}` : "";
           parts.push(`
             <div class="route-result-card is-direct">
               <div class="route-result-head">
                 <div class="route-badges-row">
-                  <span class="line-pill ${pillCls}">${escapeHtml(opt.short_name)}</span>
+                  <span class="line-pill ${pm.pillCls}">${escapeHtml(pm.disp)}</span>${pm.badgeHtml}
                   <span class="route-type-tag direct">1 ônibus direto</span>
                 </div>
                 <span class="route-time-pill">~${opt.total_min} min</span>
@@ -4009,7 +4303,7 @@
                 </div>
                 <div class="route-step">
                   <span class="route-step-ico">🚌</span>
-                  <span>Pegue a linha <strong>${escapeHtml(opt.short_name)}</strong> (${opt.stops_between} paradas, ~${opt.bus_min} min de viagem)</span>
+                  <span>Pegue a linha <strong>${escapeHtml(pm.disp)}</strong>${pm.badgeHtml} (${opt.stops_between} paradas, ~${opt.bus_min} min de viagem)</span>
                 </div>
                 <div class="route-step">
                   <span class="route-step-ico">📍</span>
@@ -4018,7 +4312,7 @@
               </div>
               <div class="route-card-actions">
                 <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(opt.short_name)}" data-open-line-dir="${escapeHtml(opt.direction_key)}">
-                  Ver horários da ${escapeHtml(opt.short_name)} agora
+                  Ver horários da ${escapeHtml(pm.disp)}${pm.isMetro ? " (RMBH)" : ""} agora
                 </button>
                 <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
               </div>
@@ -4030,15 +4324,15 @@
       if (plan.transfers.length > 0) {
         parts.push(`<div class="route-section-title">🟠 Com 1 Baldeação (${plan.transfers.length} ${plan.transfers.length === 1 ? "combinação" : "combinações"})</div>`);
         plan.transfers.forEach((tr) => {
-          const p1 = tr.leg1.is_suplementar ? "suplementar" : tr.leg1.color === "BED000" ? "move-bus" : "";
-          const p2 = tr.leg2.is_suplementar ? "suplementar" : tr.leg2.color === "BED000" ? "move-bus" : "";
+          const pm1 = routePillMeta(tr.leg1);
+          const pm2 = routePillMeta(tr.leg2);
           parts.push(`
             <div class="route-result-card is-transfer">
               <div class="route-result-head">
                 <div class="route-badges-row">
-                  <span class="line-pill ${p1}">${escapeHtml(tr.leg1.short_name)}</span>
+                  <span class="line-pill ${pm1.pillCls}">${escapeHtml(pm1.disp)}</span>${pm1.badgeHtml}
                   <span style="font-weight:800;color:#64748B;">→</span>
-                  <span class="line-pill ${p2}">${escapeHtml(tr.leg2.short_name)}</span>
+                  <span class="line-pill ${pm2.pillCls}">${escapeHtml(pm2.disp)}</span>${pm2.badgeHtml}
                   <span class="route-type-tag transfer">1 baldeação</span>
                 </div>
                 <span class="route-time-pill">~${tr.total_min} min</span>
@@ -4046,22 +4340,22 @@
               <div class="route-steps-list">
                 <div class="route-step">
                   <span class="route-step-ico">1️⃣</span>
-                  <span>Embarque na linha <strong>${escapeHtml(tr.leg1.short_name)}</strong> em <strong>${escapeHtml(tr.leg1.board_stop)}</strong> (${tr.leg1.board_dist_m} m a pé • ~${tr.leg1.bus_min} min)</span>
+                  <span>Embarque na linha <strong>${escapeHtml(pm1.disp)}</strong>${pm1.badgeHtml} em <strong>${escapeHtml(tr.leg1.board_stop)}</strong> (${tr.leg1.board_dist_m} m a pé • ~${tr.leg1.bus_min} min)</span>
                 </div>
                 <div class="transfer-connector">
                   🔄 Faça baldeação em: ${escapeHtml(tr.transfer_stop)}
                 </div>
                 <div class="route-step">
                   <span class="route-step-ico">2️⃣</span>
-                  <span>Pegue a linha <strong>${escapeHtml(tr.leg2.short_name)}</strong> até <strong>${escapeHtml(tr.leg2.alight_stop)}</strong> (~${tr.leg2.bus_min} min • ${tr.leg2.alight_dist_m} m até o destino)</span>
+                  <span>Pegue a linha <strong>${escapeHtml(pm2.disp)}</strong>${pm2.badgeHtml} até <strong>${escapeHtml(tr.leg2.alight_stop)}</strong> (~${tr.leg2.bus_min} min • ${tr.leg2.alight_dist_m} m até o destino)</span>
                 </div>
               </div>
               <div class="route-card-actions">
                 <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(tr.leg1.short_name)}" data-open-line-dir="${escapeHtml(tr.leg1.direction_key)}">
-                  Horários ${escapeHtml(tr.leg1.short_name)}
+                  Horários ${escapeHtml(pm1.disp)}${pm1.isMetro ? " (RMBH)" : ""}
                 </button>
                 <button class="btn-route-open-line" type="button" data-open-line-code="${escapeHtml(tr.leg2.short_name)}" data-open-line-dir="${escapeHtml(tr.leg2.direction_key)}">
-                  Horários ${escapeHtml(tr.leg2.short_name)}
+                  Horários ${escapeHtml(pm2.disp)}${pm2.isMetro ? " (RMBH)" : ""}
                 </button>
                 <a class="btn-route-gmaps" href="${gmapsTransitUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
               </div>
@@ -4093,10 +4387,10 @@
     const radiusTxt = formatRadiusLabel(state.nearbyRadius);
     el.nearbyResults.innerHTML = `<div class="loading-box">Procurando pontos e linhas a até ${radiusTxt}...</div>`;
     try {
-      await loadStopsIndex();
+      const stopsIdx = await loadStopsIndex();
       state.nearbyCoords = { lat, lon, label: locationLabel };
       const { stops, lines } = window.MEUBUSAO_GEO.findNearbyStopsAndLines(
-        state.stopsIndex,
+        stopsIdx,
         lat,
         lon,
         state.nearbyRadius
@@ -4112,22 +4406,23 @@
         return;
       }
 
+      const nearbyChipHtml = (l, showDist = false) => {
+        const isMetro = Boolean(l.is_metropolitano || /^rmbh:/i.test(String(l.short_name || "")));
+        const cls = isMetro ? "is-metro" : l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
+        const disp = lineDisplayCode(l.short_name);
+        const metroTag = isMetro ? ' <span class="metro-tag-mini">RMBH</span>' : "";
+        const distPart = showDist ? ` <span style="font-weight:600;opacity:0.75;">(${l.dist_m}m)</span>` : "";
+        return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}">${escapeHtml(disp)}${metroTag}${distPart}</button>`;
+      };
+
       const summaryChips = lines
         .slice(0, 30)
-        .map((l) => {
-          const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
-          return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}">${escapeHtml(l.short_name)} <span style="font-weight:600;opacity:0.75;">(${l.dist_m}m)</span></button>`;
-        })
+        .map((l) => nearbyChipHtml(l, true))
         .join("");
 
       const stopsHtml = stops
         .map((st) => {
-          const chips = st.lines
-            .map((l) => {
-              const cls = l.is_suplementar ? "is-sup" : l.color === "BED000" ? "is-move" : "";
-              return `<button class="nearby-line-chip ${cls}" type="button" data-open-line-code="${escapeHtml(l.short_name)}">${escapeHtml(l.short_name)}</button>`;
-            })
-            .join("");
+          const chips = st.lines.map((l) => nearbyChipHtml(l, false)).join("");
           return `
             <div class="nearby-stop-card">
               <div class="nearby-stop-head">
@@ -4415,6 +4710,25 @@
       });
     }
 
+    const onToggleMetroRouting = async (checked) => {
+      state.includeMetroInRouting = Boolean(checked);
+      if (el.routeIncludeMetro) el.routeIncludeMetro.checked = state.includeMetroInRouting;
+      if (el.nearbyIncludeMetro) el.nearbyIncludeMetro.checked = state.includeMetroInRouting;
+      const idx = await loadStopsIndex().catch(() => state.stopsIndex);
+      if (idx) buildStopsCatalog(idx);
+      if (state.currentView === "route" && state.routeOrigin && state.routeDest) {
+        runRoutePlanner();
+      } else if (state.currentView === "nearby" && state.nearbyCoords) {
+        renderNearbyResults(state.nearbyCoords.lat, state.nearbyCoords.lon, state.nearbyCoords.label);
+      }
+    };
+    if (el.routeIncludeMetro) {
+      el.routeIncludeMetro.addEventListener("change", (e) => onToggleMetroRouting(e.target.checked));
+    }
+    if (el.nearbyIncludeMetro) {
+      el.nearbyIncludeMetro.addEventListener("change", (e) => onToggleMetroRouting(e.target.checked));
+    }
+
     // Explore BH — busca, tipo, região, paginação, clique nas linhas e botão "Como chegar"
     if (el.exploreSearchInput) {
       el.exploreSearchInput.addEventListener("input", (e) => {
@@ -4489,7 +4803,7 @@
     }
     if (el.searchInput) {
       el.searchInput.placeholder = isBH
-        ? "Digite a linha ou bairro (ex: 5102, Savassi, Barreiro)..."
+        ? "Linha, bairro ou cidade da RMBH (ex: 5102, 5882, Vilarinho)..."
         : `Buscar linha ou bairro em ${city.name}...`;
     }
     const heroP = document.querySelector(".hero-compact p");
@@ -4507,11 +4821,13 @@
     if (navExplore) navExplore.classList.toggle("hidden", city.has_explore === false);
     if (navRoute) navRoute.classList.toggle("hidden", city.has_stops_index === false);
     if (navNearby) navNearby.classList.toggle("hidden", city.has_stops_index === false);
-    // Adapta filtros MOVE / Suplementar (exclusivos de BH)
-    document.querySelectorAll('.filter-pill[data-cat="move"], .filter-pill[data-cat="suplementar"]').forEach((btn) => {
+    // Adapta filtros MOVE / Suplementar / Metropolitano (exclusivos de BH)
+    document.querySelectorAll('.filter-pill[data-cat="move"], .filter-pill[data-cat="suplementar"], .filter-pill[data-cat="metropolitano"]').forEach((btn) => {
       btn.classList.toggle("hidden", !isBH);
     });
-    if (!isBH && (state.category === "move" || state.category === "suplementar")) {
+    if (el.routeMetroToggleWrap) el.routeMetroToggleWrap.classList.toggle("hidden", !isBH);
+    if (el.nearbyMetroToggleWrap) el.nearbyMetroToggleWrap.classList.toggle("hidden", !isBH);
+    if (!isBH && (state.category === "move" || state.category === "suplementar" || state.category === "metropolitano")) {
       state.category = "all";
       document.querySelectorAll(".filter-pill").forEach((b) => b.classList.toggle("active", b.dataset.cat === "all"));
     }
@@ -4606,9 +4922,16 @@
     state.activeCity = cityObj;
     if (window.MEUBUSAO_V2) window.MEUBUSAO_V2.saveCityId(cityObj.id);
     state.allLines = [];
+    state.metroLines = [];
+    state.metroLinesLoaded = false;
+    state.metroLinesLoading = null;
+    state.metroListLimit = 120;
+    if (el.countMetro) el.countMetro.textContent = "";
     state.lineData = null;
     state.itineraryCache = {};
     state.stopsIndex = null;
+    state.metroStopsIndex = null;
+    state.mergedStopsIndex = null;
     state.stopsCatalog = null;
     state.exploreData = null;
     state.newsData = null;
@@ -4717,7 +5040,7 @@
     const isStatic = await detectDataMode();
 
     el.liveReportsList.innerHTML = `<div class="reports-empty-hint">Carregando relatos ativos da linha ${escapeHtml(lineCode)}...</div>`;
-    const data = await v2.fetchLineReports(state.cityId, lineCode, isStatic, forceRefresh);
+    const data = await v2.fetchLineReports(activeLineCityId(), lineCode, isStatic, forceRefresh);
     state.lineReports = data;
     renderLineReports();
   }
@@ -4995,7 +5318,7 @@
 
     const res = await v2.submitLineReports(
       {
-        city_id: state.cityId,
+        city_id: activeLineCityId(),
         line_code: route.short_name,
         direction_key: state.activeDirectionKey || "",
         slot_time: state.reportModalSlotTime || "",

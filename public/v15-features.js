@@ -411,6 +411,7 @@
             long_name: d[1],
             color: d[9],
             is_suplementar: d[10],
+            is_metropolitano: String(code).startsWith("rmbh:") || d[9] === "B91C1C" ? 1 : 0,
           });
         }
         const prev = linesMap.get(code);
@@ -420,6 +421,7 @@
             long_name: d[1],
             color: d[9],
             is_suplementar: d[10],
+            is_metropolitano: String(code).startsWith("rmbh:") || d[9] === "B91C1C" ? 1 : 0,
             stop_name: s[2],
             dist_m: distInt,
             walk_min: walkMinutes(distInt),
@@ -518,6 +520,7 @@
           service_mode: d[5],
           color: d[9],
           is_suplementar: d[10],
+          is_metropolitano: String(shortName).startsWith("rmbh:") || d[9] === "B91C1C" ? 1 : 0,
           board_stop: ov.stopName,
           board_dist_m: ov.dist,
           board_walk_min: walkOrigMin,
@@ -662,6 +665,7 @@
                           mode_label: dA[4],
                           color: dA[9],
                           is_suplementar: dA[10],
+                          is_metropolitano: String(dA[0]).startsWith("rmbh:") || dA[9] === "B91C1C" ? 1 : 0,
                           board_stop: la.ov.stopName,
                           board_dist_m: la.ov.dist,
                           board_walk_min: walk1,
@@ -675,6 +679,7 @@
                           mode_label: dB[4],
                           color: dB[9],
                           is_suplementar: dB[10],
+                          is_metropolitano: String(dB[0]).startsWith("rmbh:") || dB[9] === "B91C1C" ? 1 : 0,
                           alight_stop: lb.dv.stopName,
                           alight_dist_m: lb.dv.dist,
                           alight_walk_min: walk2,
@@ -762,7 +767,8 @@
    * 3. Fallback direto Nominatim OSM
    */
   const CITY_FALLBACK_GEO = {
-    bh: { name: "Belo Horizonte", viewbox: "-44.07,-19.77,-43.85,-20.06" },
+    bh: { name: "Belo Horizonte", viewbox: "-44.30,-19.55,-43.75,-20.15" },
+    rmbh: { name: "Região Metropolitana de Belo Horizonte", viewbox: "-44.45,-19.45,-43.65,-20.20" },
     contagem: { name: "Contagem", viewbox: "-44.18,-19.80,-43.96,-20.02" },
     juizdefora: { name: "Juiz de Fora", viewbox: "-43.48,-21.64,-43.24,-21.86" },
     betim: { name: "Betim", viewbox: "-44.32,-19.86,-44.07,-20.07" },
