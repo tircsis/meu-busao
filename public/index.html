@@ -19,6 +19,7 @@
   <div class="app-shell">
     <!-- Cabeçalho fixo compacto para celular -->
     <header class="app-header">
+      <div class="header-top-row">
       <div class="header-inner">
         <button id="btn-home" class="brand-btn" type="button" aria-label="Voltar para a lista de linhas">
           <span class="brand-mark" aria-hidden="true">
@@ -49,7 +50,7 @@
             </svg>
             <span id="header-alarm-count" class="alarm-badge hidden">0</span>
           </button>
-          <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações, cidade e sincronização">
+          <button id="btn-settings" class="icon-btn" type="button" aria-label="Configurações e atualização de dados" title="Configurações, ajuda, cidade e sincronização">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -87,6 +88,7 @@
 
         <!-- Sugestões instantâneas ao digitar com uma linha aberta -->
         <div id="search-dropdown" class="search-dropdown hidden" role="listbox" aria-label="Sugestões de linhas"></div>
+      </div>
       </div>
 
       <!-- Barra de Navegação Principal v2.0 (1 toque para qualquer modo) -->
@@ -126,35 +128,139 @@
     <main class="main-content">
       <!-- VISÃO 1: TELA INICIAL / SELETOR POR LISTA -->
       <section id="view-browser" class="view-section">
-        <div class="hero-compact">
-          <h1>Qual ônibus você vai pegar?</h1>
-          <p>Horários oficiais da SUMOB/BHTrans com destaque para o próximo ônibus agora, seu ponto no itinerário, alarmes e trajeto no Google Maps.</p>
-        </div>
-
-        <!-- Favoritas & Recentes -->
-        <div id="quick-access-section" class="quick-section hidden">
-          <div class="section-row">
-            <h2 class="section-label" id="quick-access-title">Acesso rápido</h2>
+        <!-- Hero de Apresentação Web (oculto no App Android) -->
+        <section id="web-intro-hero" class="web-intro-hero web-only" aria-label="Apresentação do Meu Busão">
+          <div class="web-intro-main">
+            <span class="web-intro-kicker">🚍 Transporte Público em Tempo Real • Grátis e sem cadastro</span>
+            <h2>Saiba exatamente quando o seu ônibus passa — sem depender de sorte.</h2>
+            <p class="web-intro-desc">
+              O <strong>Meu Busão</strong> reúne horários oficiais atualizados diariamente, previsão personalizada no seu ponto, GPS em tempo real em BH e rotas com integração metropolitana (RMBH) — direto no navegador ou no celular, até sem internet.
+            </p>
+            <div class="web-intro-cities" aria-label="Cidades atendidas">
+              <span class="web-city-chip is-primary">Belo Horizonte</span>
+              <span class="web-city-chip is-metro">RMBH • 1.195 linhas</span>
+              <span class="web-city-chip">Contagem</span>
+              <span class="web-city-chip">Juiz de Fora</span>
+              <span class="web-city-chip">Betim</span>
+              <span class="web-city-chip">Montes Claros</span>
+            </div>
+            <div class="web-intro-actions">
+              <button id="btn-hero-open-help" class="btn-hero-help" type="button" data-open-help="search">
+                ❓ Ver como funciona (Guia animado)
+              </button>
+              <a class="btn-hero-play" href="https://play.google.com/store/apps/details?id=br.com.meubusao.bh" target="_blank" rel="noopener noreferrer">
+                ▶ App Android na Google Play
+              </a>
+              <button id="btn-dismiss-web-hero" class="btn-hero-dismiss" type="button">
+                Ocultar apresentação
+              </button>
+            </div>
           </div>
-          <div id="quick-access-chips" class="quick-chips"></div>
-        </div>
+          <div class="web-intro-highlights">
+            <div class="web-highlight-item">
+              <span class="web-highlight-ico">⏱️</span>
+              <div>
+                <strong>Próximo ônibus agora</strong>
+                <span>Contagem regressiva automática com dias úteis, sábados, domingos e feriados.</span>
+              </div>
+            </div>
+            <div class="web-highlight-item">
+              <span class="web-highlight-ico">🛰️</span>
+              <div>
+                <strong>GPS circulando no mapa</strong>
+                <span>Em BH, acompanhe apenas veículos realmente em rota no itinerário.</span>
+              </div>
+            </div>
+            <div class="web-highlight-item">
+              <span class="web-highlight-ico">🧭</span>
+              <div>
+                <strong>Como Ir + 1 baldeação</strong>
+                <span>Planeje deslocamentos conectando linhas municipais e metropolitanas RMBH.</span>
+              </div>
+            </div>
+          </div>
+        </section>
 
-        <!-- Filtros da lista de linhas -->
-        <div class="filter-bar" role="tablist" aria-label="Filtrar linhas por categoria">
-          <button class="filter-pill active" data-cat="all" type="button">Todas <span class="pill-count" id="count-all">0</span></button>
-          <button class="filter-pill" data-cat="move" type="button">MOVE</button>
-          <button class="filter-pill" data-cat="convencional" type="button">Aliment./Conv.</button>
-          <button class="filter-pill" data-cat="suplementar" type="button">Suplementar</button>
-          <button class="filter-pill filter-pill-metro hidden" data-cat="metropolitano" type="button">Metropolitano <span class="pill-count" id="count-metro"></span></button>
-          <button class="filter-pill" data-cat="favorites" type="button">Favoritas ★</button>
-        </div>
+        <div class="browser-layout">
+          <div class="browser-main-col">
+            <div class="hero-compact">
+              <h1>Qual ônibus você vai pegar?</h1>
+              <p>Horários oficiais da SUMOB/BHTrans com destaque para o próximo ônibus agora, seu ponto no itinerário, alarmes e trajeto no Google Maps.</p>
+            </div>
 
-        <div class="list-status-bar">
-          <span id="lines-result-label">Carregando linhas de Belo Horizonte...</span>
-          <span id="feed-badge-inline" class="feed-date-tag"></span>
-        </div>
+            <!-- Favoritas & Recentes -->
+            <div id="quick-access-section" class="quick-section hidden">
+              <div class="section-row">
+                <h2 class="section-label" id="quick-access-title">Acesso rápido</h2>
+              </div>
+              <div id="quick-access-chips" class="quick-chips"></div>
+            </div>
 
-        <div id="lines-list" class="lines-list" role="list"></div>
+            <!-- Filtros da lista de linhas -->
+            <div class="filter-bar" role="tablist" aria-label="Filtrar linhas por categoria">
+              <button class="filter-pill active" data-cat="all" type="button">Todas <span class="pill-count" id="count-all">0</span></button>
+              <button class="filter-pill" data-cat="move" type="button">MOVE</button>
+              <button class="filter-pill" data-cat="convencional" type="button">Aliment./Conv.</button>
+              <button class="filter-pill" data-cat="suplementar" type="button">Suplementar</button>
+              <button class="filter-pill filter-pill-metro hidden" data-cat="metropolitano" type="button">Metropolitano <span class="pill-count" id="count-metro"></span></button>
+              <button class="filter-pill" data-cat="favorites" type="button">Favoritas ★</button>
+            </div>
+
+            <div class="list-status-bar">
+              <span id="lines-result-label">Carregando linhas de Belo Horizonte...</span>
+              <span id="feed-badge-inline" class="feed-date-tag"></span>
+            </div>
+
+            <div id="lines-list" class="lines-list" role="list"></div>
+          </div>
+
+          <!-- Sidebar Desktop (visível apenas em telas landscape >= 1024px na web) -->
+          <aside class="browser-side-col web-only" aria-label="Resumo e atalhos rápidos">
+            <div class="desktop-side-card" id="desktop-city-summary-card">
+              <div class="desktop-side-head">
+                <span class="desktop-side-kicker">Cidade ativa</span>
+                <strong id="desktop-city-name">Belo Horizonte (MG)</strong>
+                <span id="desktop-city-agency" class="desktop-side-sub">SUMOB / BHTrans</span>
+              </div>
+              <div class="desktop-side-stats">
+                <div class="desktop-stat">
+                  <strong id="desktop-stat-lines">326</strong>
+                  <span>linhas locais</span>
+                </div>
+                <div class="desktop-stat" id="desktop-stat-metro-wrap">
+                  <strong id="desktop-stat-metro">--</strong>
+                  <span>linhas RMBH</span>
+                </div>
+              </div>
+              <div class="desktop-side-actions">
+                <button class="btn-secondary" type="button" id="btn-side-switch-city">🌎 Trocar cidade</button>
+                <button class="btn-side-cta" type="button" data-side-mode="route">🧭 Planejar rota (Como Ir)</button>
+                <button class="btn-side-link" type="button" data-side-mode="nearby">📍 Linhas perto de mim</button>
+              </div>
+            </div>
+
+            <div class="desktop-side-card desktop-help-card">
+              <h3>❓ Como usar o Meu Busão</h3>
+              <p>Veja animações rápidas ensinando a buscar linhas, marcar seu ponto, ativar alarmes e acompanhar o GPS no mapa.</p>
+              <button class="btn-primary-sm" type="button" data-open-help="search" style="width:100%;">
+                Abrir guia animado
+              </button>
+            </div>
+
+            <div class="desktop-side-card desktop-app-card">
+              <h3>📱 Leve no celular (Android)</h3>
+              <p>Acesse seus horários mesmo sem internet, receba alarmes antes do ônibus sair e salve suas linhas na tela inicial.</p>
+              <div class="desktop-side-actions">
+                <a class="btn-hero-play" href="https://play.google.com/store/apps/details?id=br.com.meubusao.bh" target="_blank" rel="noopener noreferrer" style="justify-content:center;">
+                  ▶ Baixar na Google Play
+                </a>
+                <a class="btn-ghost" href="./download/MeuBusao-v2.1.0-release.apk" download="MeuBusao-v2.1.0-release.apk" style="text-align:center;">
+                  Download direto (.apk)
+                </a>
+              </div>
+            </div>
+          </aside>
+        </div>
       </section>
 
       <!-- VISÃO 2: DETALHE DA LINHA (HORÁRIOS, ITINERÁRIO, GOOGLE MAPS) -->
@@ -168,6 +274,8 @@
           </button>
         </div>
 
+        <div class="line-workspace">
+          <div class="line-primary-col">
         <!-- Topo da linha selecionada -->
         <div class="line-header-card">
           <div class="line-header-top">
@@ -373,6 +481,9 @@
           <div id="itinerary-content" class="itinerary-card"></div>
         </div>
 
+        </div><!-- /.line-primary-col -->
+
+        <div class="line-map-col">
         <!-- ABA 3: TRAJETO NO GOOGLE MAPS -->
         <div id="panel-map" class="tab-panel hidden">
           <div class="map-card">
@@ -424,10 +535,12 @@
             </div>
           </div>
         </div>
+        </div><!-- /.line-map-col -->
+        </div><!-- /.line-workspace -->
       </section>
 
       <!-- VISÃO 3: PLANEJADOR "COMO CHEGAR" (ORIGEM GPS -> DESTINO: QUAIS LINHAS PEGAR) -->
-      <section id="view-route-planner" class="view-section hidden">
+      <section id="view-route-planner" class="view-section split-feature-view hidden">
         <div class="feature-card">
           <div class="feature-card-head">
             <div>
@@ -483,7 +596,7 @@
       </section>
 
       <!-- VISÃO 4: "LINHAS PERTO DE MIM" (GPS OPCIONAL SOB DEMANDA — RAIO 300m) -->
-      <section id="view-nearby" class="view-section hidden">
+      <section id="view-nearby" class="view-section split-feature-view hidden">
         <div class="feature-card">
           <div class="feature-card-head">
             <div>
@@ -583,13 +696,64 @@
       </section>
     </main>
 
+    <!-- Seção Institucional e Perguntas Frequentes (exibida apenas no navegador web) -->
+    <section class="web-about-section web-only" aria-label="Sobre o Meu Busão e Perguntas Frequentes">
+      <div class="web-about-grid">
+        <article class="web-about-card">
+          <h3>Sobre o Meu Busão</h3>
+          <p>
+            O <strong>Meu Busão</strong> é uma plataforma independente e gratuita criada para facilitar o dia a dia de quem depende do transporte coletivo. Sem cadastros obrigatórios, você consulta horários oficiais, acompanha o próximo ônibus em tempo real e planeja trajetos com poucos toques.
+          </p>
+          <p>
+            Disponível no navegador (<strong>meubusao.app</strong>) para computador, iPhone e Android, e também em aplicativo nativo na Google Play com suporte offline e alarmes.
+          </p>
+        </article>
+
+        <article class="web-about-card">
+          <h3>Cidades e Fontes Oficiais</h3>
+          <ul class="web-about-list">
+            <li><strong>Belo Horizonte (MG):</strong> SUMOB / BHTrans (com GPS ao vivo)</li>
+            <li><strong>Grande BH / RMBH:</strong> SEINFRA / DER-MG / SINTRAM (1.195 linhas)</li>
+            <li><strong>Contagem (MG):</strong> TransCon</li>
+            <li><strong>Juiz de Fora (MG):</strong> SMU / Via JF</li>
+            <li><strong>Betim (MG):</strong> ECOS / Prefeitura de Betim</li>
+            <li><strong>Montes Claros (MG):</strong> MCTrans / MocBus</li>
+          </ul>
+        </article>
+
+        <article class="web-about-card">
+          <h3>Perguntas Frequentes</h3>
+          <details class="web-faq-item">
+            <summary>Os horários funcionam sem internet?</summary>
+            <p>Sim! No app Android a base de BH vai embutida offline, e as demais cidades e a RMBH ficam salvas em cache após o primeiro acesso.</p>
+          </details>
+          <details class="web-faq-item">
+            <summary>Por que alguns ônibus não aparecem no GPS?</summary>
+            <p>Em BH, exibimos apenas os veículos realmente circulando no itinerário com sinal recente — ônibus parados nos pontos finais são filtrados para evitar confusão.</p>
+          </details>
+          <details class="web-faq-item">
+            <summary>Como funciona a integração BH + RMBH?</summary>
+            <p>Na navegação de BH, linhas metropolitanas aparecem em vermelho (<strong>RMBH</strong>) na busca, no filtro Metropolitano, no Como Ir (incluindo baldeações) e no Perto de Mim.</p>
+          </details>
+          <details class="web-faq-item">
+            <summary>Posso sugerir uma nova cidade?</summary>
+            <p>Novas cidades com dados públicos abertos (GTFS/API) estão sendo adicionadas gradualmente. No momento, Uberlândia e Ribeirão das Neves já constam como “Em breve”.</p>
+          </details>
+        </article>
+      </div>
+    </section>
+
     <footer class="app-footer">
       <p>
-        <strong>Meu Busão</strong> • App independente sem vínculo oficial com a PBH/SUMOB/BHTrans.
-        Dados públicos de <a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans</a>.
+        <strong>Meu Busão</strong> • App independente sem vínculo oficial com órgãos públicos.
+        Fontes oficiais: <a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans</a> e <a href="https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte" target="_blank" rel="noopener noreferrer">DER-MG</a>.
       </p>
       <p style="margin-top:6px;">
         <a href="./privacidade.html">Política de Privacidade</a>
+        <span aria-hidden="true"> • </span>
+        <button id="btn-footer-open-help" class="footer-link-btn" type="button" data-open-help="search">Guia de Ajuda</button>
+        <span class="web-only" aria-hidden="true"> • </span>
+        <button id="btn-restore-web-hero" class="footer-link-btn web-only hidden" type="button">Mostrar apresentação</button>
         <span aria-hidden="true"> • </span>
         <a id="footer-apk-link" href="./download/MeuBusao-v2.1.0-release.apk" download="MeuBusao-v2.1.0-release.apk">Baixar App Android (.apk)</a>
       </p>
@@ -680,6 +844,18 @@
       </div>
 
       <div class="modal-body">
+        <div class="settings-block help-settings-card">
+          <h3>❓ Central de Ajuda & Guia Animado</h3>
+          <p class="settings-desc">
+            Aprenda a usar todas as funções do Meu Busão — busca, integração RMBH, Meu Ponto, GPS ao vivo, Como Ir, Perto de Mim, alarmes e relatos — com animações rápidas.
+          </p>
+          <div class="settings-row">
+            <button id="btn-open-help-modal" class="btn-primary-sm" type="button" data-open-help="search">
+              Abrir guia animado de funções
+            </button>
+          </div>
+        </div>
+
         <div class="settings-block remove-ads-card" id="settings-remove-ads-block">
           <div class="remove-ads-head">
             <h3>✨ Versão Sem Anúncios</h3>
@@ -859,12 +1035,38 @@
     </div>
   </div>
 
+  <!-- MODAL DE AJUDA INTERATIVO E ANIMADO -->
+  <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-sheet help-modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="help-modal-title">❓ Central de Ajuda — Como usar</h2>
+          <span class="help-head-counter" id="help-step-counter">1 de 8</span>
+        </div>
+        <button id="btn-close-help-modal" class="icon-btn-dark" type="button" aria-label="Fechar ajuda">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body help-modal-body">
+        <div id="help-topic-pills" class="help-topic-pills" role="tablist" aria-label="Tópicos de ajuda"></div>
+        <div id="help-stage" class="help-stage" aria-live="polite"></div>
+        <div id="help-step-content" class="help-step-content"></div>
+        <div class="help-modal-footer">
+          <button id="btn-help-prev" class="btn-secondary" type="button">← Anterior</button>
+          <button id="btn-help-try-now" class="btn-help-try" type="button">🎯 Testar agora</button>
+          <button id="btn-help-next" class="btn-primary-sm" type="button">Próximo →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./ads-config.js"></script>
   <script src="./bus-art.js"></script>
   <script src="./v15-features.js"></script>
   <script src="./v2-config.js"></script>
   <script src="./v2-features.js"></script>
+  <script src="./help-guide.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

@@ -24,6 +24,19 @@
     return cid === "bh" ? clean : `cities/${cid}/${clean}`;
   }
 
+  const STORAGE_WEB_HERO_COLLAPSED = "meubusao_web_hero_collapsed_v1";
+
+  function isAndroidAppEnv() {
+    return (
+      window.location.hostname === "appassets.androidplatform.net" ||
+      /MeuBusaoAndroid/i.test(navigator.userAgent || "")
+    );
+  }
+
+  function isDesktopSplit() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
+  }
+
   function parseLineRef(rawRef) {
     const raw = String(rawRef || "").trim();
     if (/^rmbh:/i.test(raw)) {
@@ -625,6 +638,7 @@
         if (el.countMetro) {
           el.countMetro.textContent = String(state.metroLines.length);
         }
+        updateDesktopSidebarSummary();
         renderQuickAccess();
         if (state.currentView === "browser" && (state.searchQuery || state.category === "metropolitano" || state.category === "favorites")) {
           renderLinesList();
@@ -648,6 +662,7 @@
       const data = isStatic || !isBH ? await fetchStaticJSON(cityDataPath("lines.json")) : await (await fetch("./api/lines")).json();
       state.allLines = data.lines || [];
       el.countAll.textContent = String(state.allLines.length);
+      updateDesktopSidebarSummary();
       renderQuickAccess();
       renderLinesList();
       if (isBH) {
@@ -970,11 +985,16 @@
       setActiveTab("schedule");
       renderSchedulePanel(true);
 
+      // No desktop landscape, exibe o mapa lateral simultaneamente (split-view)
+      if (isDesktopSplit()) {
+        renderMapPanel();
+      }
+
       // Carrega relatos em tempo real dos passageiros para esta linha
       refreshLineReports();
 
       // Pré-carrega o itinerário em segundo plano (se modo API de BH e linha municipal)
-      if (!isStatic && isBH && !isMetroLoad && state.activeDirectionKey) {
+      if (!isStatic && isBH && !isMetroLoad && !isDesktopSplit() && state.activeDirectionKey) {
         loadItinerary(state.activeDirectionKey);
       }
     } catch (err) {
@@ -1734,30 +1754,37 @@
   }
 
   function setActiveTab(tab) {
-    state.activeTab = tab;
+    const split = isDesktopSplit();
+    const resolvedTab = split && tab === "map" ? "schedule" : tab;
+    state.activeTab = resolvedTab;
     document.querySelectorAll(".main-tab").forEach((btn) => {
-      const active = btn.dataset.tab === tab;
+      const active = btn.dataset.tab === resolvedTab;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
     });
 
-    el.panelSchedule.classList.toggle("hidden", tab !== "schedule");
-    el.panelItinerary.classList.toggle("hidden", tab !== "itinerary");
-    el.panelMap.classList.toggle("hidden", tab !== "map");
+    el.panelSchedule.classList.toggle("hidden", resolvedTab !== "schedule");
+    el.panelItinerary.classList.toggle("hidden", resolvedTab !== "itinerary");
+    el.panelMap.classList.toggle("hidden", !split && resolvedTab !== "map");
 
-    if (tab !== "map") {
+    if (!split && resolvedTab !== "map") {
       stopLiveBusPolling(false);
     }
 
-    if (tab === "schedule") {
+    if (resolvedTab === "schedule") {
       renderSchedulePanel(false);
-    } else if (tab === "itinerary") {
+    } else if (resolvedTab === "itinerary") {
       renderItineraryPanel();
-    } else if (tab === "map") {
+    } else if (resolvedTab === "map") {
       renderMapPanel();
       if (state.liveBusEnabled) {
         startLiveBusPolling();
       }
+    }
+    if (split && state.lineData && state.leafletMap) {
+      setTimeout(() => {
+        try { state.leafletMap.invalidateSize(); } catch {}
+      }, 60);
     }
   }
 
@@ -2924,11 +2951,12 @@
     stopLiveBusPolling(false);
     if (!getActiveCityObj().has_realtime_gps || (state.lineData && isMetroRoute(state.lineData.route))) return;
     ensureLiveVisibilityListener();
-    if (!state.liveBusEnabled || state.currentView !== "line" || state.activeTab !== "map") return;
+    const mapVisible = state.activeTab === "map" || isDesktopSplit();
+    if (!state.liveBusEnabled || state.currentView !== "line" || !mapVisible) return;
     fetchAndRenderLiveBuses(false);
     state.liveBusTimer = setInterval(() => {
       if (document.hidden) return;
-      if (state.liveBusEnabled && state.currentView === "line" && state.activeTab === "map") {
+      if (state.liveBusEnabled && state.currentView === "line" && (state.activeTab === "map" || isDesktopSplit())) {
         fetchAndRenderLiveBuses(true);
       } else {
         stopLiveBusPolling(false);
@@ -3367,6 +3395,9 @@
       if (state.activeTab === "schedule") renderSchedulePanel(false);
       else if (state.activeTab === "itinerary") renderItineraryPanel();
       else if (state.activeTab === "map") renderMapPanel();
+      if (isDesktopSplit() && state.activeTab !== "map") {
+        renderMapPanel();
+      }
     });
 
     // Alternador Ida vs Retorno (Centro -> Estação) em linhas radiais de PC único
@@ -3379,6 +3410,7 @@
         renderLineHeader();
         if (state.activeTab === "schedule") renderSchedulePanel(false);
         else if (state.activeTab === "itinerary") renderItineraryPanel();
+        if (isDesktopSplit()) renderMapPanel();
       });
     }
 
@@ -4865,6 +4897,7 @@
     if (el.btnOpenNewsPortal && city.news_source_url) {
       el.btnOpenNewsPortal.href = city.news_source_url;
     }
+    updateDesktopSidebarSummary();
   }
 
   async function initCities() {
@@ -5482,6 +5515,169 @@
   }
 
   /* ------------------------------------------------------------------------
+     Desktop Split-View, Apresentação Web & Guia de Ajuda Animado
+     ------------------------------------------------------------------------ */
+
+  function updateDesktopSidebarSummary() {
+    const city = getActiveCityObj();
+    const isBH = city.id === "bh";
+    const nm = $("desktop-city-name");
+    const ag = $("desktop-city-agency");
+    const stLines = $("desktop-stat-lines");
+    const stMetroWrap = $("desktop-stat-metro-wrap");
+    const stMetro = $("desktop-stat-metro");
+    if (nm) nm.textContent = city.label || city.name || "Belo Horizonte (MG)";
+    if (ag) ag.textContent = city.agency || "SUMOB / BHTrans";
+    if (stLines) stLines.textContent = state.allLines.length ? String(state.allLines.length) : "--";
+    if (stMetroWrap) stMetroWrap.classList.toggle("hidden", !isBH);
+    if (stMetro) stMetro.textContent = state.metroLines.length ? String(state.metroLines.length) : "--";
+  }
+
+  function applyWebHeroState(collapsed) {
+    const hero = $("web-intro-hero");
+    const restoreBtn = $("btn-restore-web-hero");
+    if (!hero) return;
+    hero.classList.toggle("hidden", Boolean(collapsed));
+    if (restoreBtn) restoreBtn.classList.toggle("hidden", !collapsed);
+  }
+
+  function handleHelpAction(action) {
+    if (action === "focus_search") {
+      showBrowserView(true);
+      if (el.searchInput) {
+        el.searchInput.focus();
+        el.searchInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    if (action === "open_sample_line") {
+      if (state.lineData && state.lineData.route) {
+        setActiveTab("schedule");
+      } else {
+        const sample = state.cityId === "bh" ? "5102" : (state.allLines[0] && state.allLines[0].short_name);
+        if (sample) openLine(sample);
+        else showBrowserView(false);
+      }
+      return;
+    }
+    if (action === "open_itinerary") {
+      if (state.lineData && state.lineData.route) {
+        setActiveTab("itinerary");
+      } else {
+        const sample = state.cityId === "bh" ? "5102" : (state.allLines[0] && state.allLines[0].short_name);
+        if (sample) {
+          openLine(sample).then(() => setActiveTab("itinerary"));
+        }
+      }
+      return;
+    }
+    if (action === "open_map") {
+      if (state.lineData && state.lineData.route) {
+        if (!isDesktopSplit()) setActiveTab("map");
+        else renderMapPanel();
+      } else if (state.cityId === "bh") {
+        openLine("5102").then(() => {
+          if (!isDesktopSplit()) setActiveTab("map");
+        });
+      } else {
+        showBrowserView(false);
+      }
+      return;
+    }
+    if (action === "mode_route") {
+      showAppMode("route");
+      return;
+    }
+    if (action === "mode_nearby") {
+      showAppMode("nearby");
+      return;
+    }
+    if (action === "open_alarms") {
+      openAlarmModal();
+      return;
+    }
+    if (action === "open_cities") {
+      openCityModal();
+    }
+  }
+
+  function bindDesktopAndHelpEvents() {
+    // Marca se estamos no app Android ou no navegador web
+    const isApp = isAndroidAppEnv();
+    document.body.classList.toggle("is-android-app", isApp);
+    document.body.classList.toggle("is-web-browser", !isApp);
+
+    // Estado recolhido do Hero de Apresentação Web
+    if (!isApp) {
+      let heroCollapsed = false;
+      try {
+        heroCollapsed = localStorage.getItem(STORAGE_WEB_HERO_COLLAPSED) === "1";
+      } catch {
+        heroCollapsed = false;
+      }
+      applyWebHeroState(heroCollapsed);
+
+      const dismissHero = $("btn-dismiss-web-hero");
+      const restoreHero = $("btn-restore-web-hero");
+      if (dismissHero) {
+        dismissHero.addEventListener("click", () => {
+          try { localStorage.setItem(STORAGE_WEB_HERO_COLLAPSED, "1"); } catch {}
+          applyWebHeroState(true);
+        });
+      }
+      if (restoreHero) {
+        restoreHero.addEventListener("click", () => {
+          try { localStorage.removeItem(STORAGE_WEB_HERO_COLLAPSED); } catch {}
+          applyWebHeroState(false);
+          showBrowserView(false);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
+    }
+
+    // Sidebar Desktop
+    const btnSideCity = $("btn-side-switch-city");
+    if (btnSideCity) btnSideCity.addEventListener("click", openCityModal);
+    document.querySelectorAll("[data-side-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => showAppMode(btn.dataset.sideMode));
+    });
+
+    // Central de Ajuda Interativa e Animada
+    if (window.MEUBUSAO_HELP && typeof window.MEUBUSAO_HELP.init === "function") {
+      window.MEUBUSAO_HELP.init({ onAction: handleHelpAction });
+    }
+    document.addEventListener("click", (e) => {
+      const trigger = e.target.closest("[data-open-help]");
+      if (!trigger || !window.MEUBUSAO_HELP) return;
+      closeSettingsModal();
+      window.MEUBUSAO_HELP.open(trigger.dataset.openHelp || "search");
+    });
+
+    // Resize: mantém split-view e Leaflet sempre ajustados ao cruzar 1024px
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (state.currentView === "line" && state.lineData) {
+          if (isDesktopSplit()) {
+            el.panelMap.classList.remove("hidden");
+            if (state.activeTab === "map") {
+              setActiveTab("schedule");
+            }
+            if (!state.leafletMap) {
+              renderMapPanel();
+            } else {
+              try { state.leafletMap.invalidateSize(); } catch {}
+            }
+          } else {
+            el.panelMap.classList.toggle("hidden", state.activeTab !== "map");
+          }
+        }
+      }, 180);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
@@ -5490,12 +5686,14 @@
     bindV15Events();
     bindV2Events();
     bindBillingEvents();
+    bindDesktopAndHelpEvents();
     syncBillingFromNative();
     initWebAdSenseBanner();
     updateAlarmHeaderBadge();
     startLiveTimers();
     setInterval(checkWebAlarmsTick, 10000);
     await initCities();
+    updateDesktopSidebarSummary();
     updateAlarmHeaderBadge();
     await Promise.all([fetchStatus(), fetchAllLines()]);
 
