@@ -51,7 +51,7 @@ gradle :app:bundleRelease :app:assembleRelease --no-daemon
 
 echo "=== [5/5] Copiando artefatos assinados para releases/ ==="
 VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' "$ANDROID_DIR/app/build.gradle" | head -n1)"
-VERSION_NAME="${VERSION_NAME:-2.2.0}"
+VERSION_NAME="${VERSION_NAME:-2.3.0}"
 cp -f "$ANDROID_DIR/app/build/outputs/bundle/release/app-release.aab" "$RELEASE_DIR/MeuBusao-v${VERSION_NAME}-release.aab"
 cp -f "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "$RELEASE_DIR/MeuBusao-v${VERSION_NAME}-release.apk"
 
