@@ -305,10 +305,10 @@
     },
     {
       id: "tripshare",
-      pill: "🏠 A caminho",
-      title: "Estou a Caminho — Compartilhe sua Viagem",
+      pill: "📍 A caminho",
+      title: "Estou a caminho. — Compartilhe sua Viagem",
       summary:
-        "Volta tarde ou quer tranquilizar alguém? Na tela de qualquer linha, toque em \"Estou a caminho de casa\" para enviar no WhatsApp a linha, horário, previsão, destino e localização GPS — sem sair do app.",
+        "Quer avisar onde você está ou tranquilizar alguém? Na tela de qualquer linha, toque em \"Estou a caminho.\" para enviar no WhatsApp a linha, horário, previsão, destino e localização GPS — sem sair do app.",
       tips: [
         "Salve um contato de confiança (ex.: Mãe, Esposa) no próprio aparelho para abrir direto a conversa.",
         "A barra verde no topo permite atualizar a posição com 1 toque ou enviar \"Cheguei bem!\" ao descer.",
@@ -317,16 +317,16 @@
       tryLabel: "Testar na linha",
       action: "open_trip_share",
       svg: `
-        <svg class="help-anim-svg" viewBox="0 0 360 175" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animação do envio Estou a caminho de casa pelo WhatsApp">
+        <svg class="help-anim-svg" viewBox="0 0 360 175" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animação do envio Estou a caminho. pelo WhatsApp">
           <rect x="24" y="18" width="312" height="44" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="2"/>
           <circle cx="52" cy="40" r="10" fill="#10B981" class="ha-pulse-soft"/>
-          <text x="52" y="44" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800">🏠</text>
-          <text x="72" y="37" fill="#064E3B" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800">Estou a caminho de casa</text>
+          <text x="52" y="44" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800">📍</text>
+          <text x="72" y="37" fill="#064E3B" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800">Estou a caminho.</text>
           <text x="72" y="51" fill="#047857" font-family="Plus Jakarta Sans, sans-serif" font-size="9.5" font-weight="600">Linha • Horário • Previsão • GPS</text>
 
           <g class="ha-slide-1">
             <rect x="24" y="74" width="212" height="58" rx="14" fill="#DCFCE7" stroke="#86EFAC"/>
-            <text x="38" y="92" fill="#14532D" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" font-weight="800">🏠 Estou a caminho!</text>
+            <text x="38" y="92" fill="#14532D" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" font-weight="800">📍 Estou a caminho.</text>
             <text x="38" y="106" fill="#166534" font-family="Plus Jakarta Sans, sans-serif" font-size="9.5" font-weight="600">🚌 Linha 5102 • 🕒 21:40 (~12 min)</text>
             <text x="38" y="120" fill="#15803D" font-family="Plus Jakarta Sans, sans-serif" font-size="9" font-weight="600">🗺️ maps.google.com/?q=...</text>
           </g>

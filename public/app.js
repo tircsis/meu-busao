@@ -166,7 +166,7 @@
     simulatedMinutes: null, // null = tempo real BH
     serverMeta: null,
 
-    // Avaliação Google Play & "Estou a caminho de casa"
+    // Avaliação Google Play & "Estou a caminho."
     tripShare: {
       statusKey: "ongoing",
       gps: null,
@@ -6096,15 +6096,15 @@
   }
 
   /* ------------------------------------------------------------------------
-     "Estou a Caminho de Casa" — Compartilhar viagem no WhatsApp
+     "Estou a caminho." — Compartilhar viagem no WhatsApp
      ------------------------------------------------------------------------ */
 
   const ACTIVE_TRIP_MAX_AGE_MS = 3 * 60 * 60 * 1000;
   const TRIP_STATUS_HEADERS = {
-    ongoing: "🏠 *Estou a caminho de casa!*",
+    ongoing: "🚌 *Estou a caminho.*",
     soon: "⏱️ *Faltam poucos minutos para eu chegar!*",
     delay: "⚠️ *Estou no ônibus, mas há trânsito/atraso.*",
-    arriving: "🏠 *Estou chegando no ponto!*",
+    arriving: "📍 *Estou chegando no ponto!*",
   };
 
   function getActiveDirectionObj() {
@@ -6163,7 +6163,7 @@
     const customVal = customInput ? customInput.value.trim() : "";
     const stops = state.tripShare.stops || [];
     if (!sel || !sel.value || sel.value === "__custom__") {
-      return { label: customVal || "Casa", stopSeq: null, stopIdx: -1 };
+      return { label: customVal, stopSeq: null, stopIdx: -1 };
     }
     const seq = Number(sel.value);
     const idx = stops.findIndex((s) => Number(s.seq) === seq);
@@ -6172,7 +6172,7 @@
       const lbl = st.stop_name || st.street_name || customVal || "Destino";
       return { label: lbl, stopSeq: seq, stopIdx: idx };
     }
-    return { label: customVal || "Casa", stopSeq: null, stopIdx: -1 };
+    return { label: customVal, stopSeq: null, stopIdx: -1 };
   }
 
   function computeTripEta(stops, nearestIdx, destIdx) {
@@ -6219,7 +6219,7 @@
     if (mode === "arrived") {
       return (
         `✅ *Cheguei bem!*\n` +
-        `🏠 Já desembarquei da linha *${lineCode}* (${lineName}) às ${bh.hhmm}.\n\n` +
+        `📍 Já desembarquei da linha *${lineCode}* (${lineName}) às ${bh.hhmm}.\n\n` +
         getTripPromoFooter()
       );
     }
@@ -6230,7 +6230,7 @@
     const vehicleInput = $("trip-vehicle-input");
     const vehicleNo = trip ? trip.vehicleNo || "" : vehicleInput ? vehicleInput.value.trim() : "";
     const destInfo = trip
-      ? { label: trip.destLabel || "Casa", stopIdx: -1 }
+      ? { label: trip.destLabel || "", stopIdx: -1 }
       : getTripDestinationInfo();
     const gps = trip ? trip.gps || null : state.tripShare.gps;
     const nearest = trip ? trip.nearestStop || null : state.tripShare.nearestStop;
@@ -6341,7 +6341,7 @@
     );
     const myStop = getActiveMyStop();
     const opts = [
-      `<option value="__custom__">✍️ Digitar destino livre (ex: Casa)</option>`,
+      `<option value="__custom__">✍️ Digitar destino (opcional — ex: Casa, Trabalho)</option>`,
     ];
     stops.forEach((st) => {
       const label = st.stop_name || st.street_name;
@@ -6356,7 +6356,6 @@
       sel.value = String(myStop.seq);
     } else {
       sel.value = "__custom__";
-      if (customInput && !customInput.value.trim()) customInput.value = "Casa";
     }
     syncTripDestCustomVisibility();
   }
@@ -6666,7 +6665,7 @@
       });
     }
 
-    // "Estou a caminho de casa"
+    // "Estou a caminho."
     const btnOpenTrip = $("btn-open-trip-share");
     const btnCloseTrip = $("btn-close-trip-share-modal");
     const tripModal = $("trip-share-modal");

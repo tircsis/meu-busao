@@ -127,7 +127,7 @@
     </div>
 
     <main class="main-content">
-      <!-- Barra fixa de viagem compartilhada em andamento ("Estou a caminho de casa") -->
+      <!-- Barra fixa de viagem compartilhada em andamento ("Estou a caminho.") -->
       <div id="active-trip-bar" class="active-trip-bar hidden" role="region" aria-label="Viagem compartilhada em andamento">
         <div class="active-trip-info">
           <span class="active-trip-dot" aria-hidden="true"></span>
@@ -440,12 +440,12 @@
             <div id="live-reports-stats" class="live-reports-stats hidden"></div>
           </div>
 
-          <!-- Atalho "Estou a caminho de casa" (WhatsApp com linha, horário, GPS e link do app) -->
+          <!-- Atalho "Estou a caminho." (WhatsApp com linha, horário, GPS e link do app) -->
           <div class="trip-share-trigger-row">
             <button id="btn-open-trip-share" class="trip-share-cta-btn" type="button" aria-label="Avisar parente ou contato no WhatsApp que estou a caminho">
-              <span class="trip-share-cta-icon" aria-hidden="true">🏠</span>
+              <span class="trip-share-cta-icon" aria-hidden="true">📍</span>
               <span class="trip-share-cta-text">
-                <strong>Estou a caminho de casa</strong>
+                <strong>Estou a caminho.</strong>
                 <small>Avisar no WhatsApp com linha, horário e GPS</small>
               </span>
               <span class="trip-share-cta-arrow" aria-hidden="true">💬 →</span>
@@ -1074,12 +1074,12 @@
     </div>
   </div>
 
-  <!-- MODAL: ESTOU A CAMINHO DE CASA (WHATSAPP) -->
+  <!-- MODAL: ESTOU A CAMINHO. (WHATSAPP) -->
   <div id="trip-share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trip-share-modal-title">
     <div class="modal-sheet modal-sheet-tall trip-share-sheet">
       <div class="modal-head">
         <div>
-          <h2 id="trip-share-modal-title">🏠 Avisar que estou a caminho</h2>
+          <h2 id="trip-share-modal-title">📍 Estou a caminho.</h2>
           <span class="report-modal-context" id="trip-share-context"></span>
         </div>
         <button id="btn-close-trip-share-modal" class="icon-btn-dark" type="button" aria-label="Fechar compartilhamento de viagem">
@@ -1098,17 +1098,17 @@
         <div class="trip-field-block">
           <label class="trip-field-label">Como está a viagem agora?</label>
           <div id="trip-status-chips" class="trip-status-chips" role="group" aria-label="Status da viagem">
-            <button type="button" class="trip-chip active" data-status="ongoing">🚌 Estou a caminho</button>
+            <button type="button" class="trip-chip active" data-status="ongoing">🚌 Estou a caminho.</button>
             <button type="button" class="trip-chip" data-status="soon">⏱️ Faltam poucos minutos</button>
             <button type="button" class="trip-chip" data-status="delay">⚠️ Trânsito / atraso</button>
-            <button type="button" class="trip-chip" data-status="arriving">🏠 Chegando no ponto!</button>
+            <button type="button" class="trip-chip" data-status="arriving">📍 Chegando no ponto!</button>
           </div>
         </div>
 
         <div class="trip-field-block">
           <label class="trip-field-label" for="trip-dest-select">Destino / Onde vou descer</label>
           <select id="trip-dest-select" class="text-input trip-select"></select>
-          <input id="trip-dest-custom" type="text" class="text-input" maxlength="60" placeholder="Ex: Casa, Shopping, Praça Sete" value="Casa" />
+          <input id="trip-dest-custom" type="text" class="text-input" maxlength="60" placeholder="Ex: Casa, Trabalho, Shopping, Praça Sete (opcional)" />
           <div id="trip-eta-badge" class="trip-eta-badge hidden" role="status"></div>
         </div>
 
