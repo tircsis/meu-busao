@@ -5340,7 +5340,7 @@ body.is-android-app .web-only {
    ========================================================================== */
 
 .trip-share-trigger-row {
-  margin-top: 10px;
+  margin: 0 0 12px;
 }
 
 .trip-share-cta-btn {
