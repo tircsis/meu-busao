@@ -127,6 +127,22 @@
     </div>
 
     <main class="main-content">
+      <!-- Barra fixa de viagem compartilhada em andamento ("Estou a caminho de casa") -->
+      <div id="active-trip-bar" class="active-trip-bar hidden" role="region" aria-label="Viagem compartilhada em andamento">
+        <div class="active-trip-info">
+          <span class="active-trip-dot" aria-hidden="true"></span>
+          <div class="active-trip-text">
+            <strong id="active-trip-title">Em viagem</strong>
+            <span id="active-trip-sub">Atualizado agora</span>
+          </div>
+        </div>
+        <div class="active-trip-actions">
+          <button id="btn-trip-quick-update" class="btn-trip-bar-update" type="button">📍 Atualizar</button>
+          <button id="btn-trip-arrived" class="btn-trip-bar-arrived" type="button">✅ Cheguei bem</button>
+          <button id="btn-trip-dismiss" class="btn-trip-bar-close" type="button" aria-label="Encerrar acompanhamento">✕</button>
+        </div>
+      </div>
+
       <!-- VISÃO 1: TELA INICIAL / SELETOR POR LISTA -->
       <section id="view-browser" class="view-section">
         <!-- Hero de Apresentação Web (oculto no App Android) -->
@@ -343,6 +359,18 @@
           <div id="trip-leg-switcher" class="trip-leg-switcher hidden" role="tablist" aria-label="Trecho da viagem (Ida ou Retorno)">
             <button class="leg-btn active" data-leg="ida" type="button">➡️ Ida (Saindo da Estação)</button>
             <button class="leg-btn" data-leg="retorno" type="button">↩️ Retorno (Centro → Estação)</button>
+          </div>
+
+          <!-- Atalho "Estou a caminho de casa" (WhatsApp com linha, horário, GPS e link do app) -->
+          <div class="trip-share-trigger-row">
+            <button id="btn-open-trip-share" class="trip-share-cta-btn" type="button" aria-label="Avisar parente ou contato no WhatsApp que estou a caminho">
+              <span class="trip-share-cta-icon" aria-hidden="true">🏠</span>
+              <span class="trip-share-cta-text">
+                <strong>Estou a caminho de casa</strong>
+                <small>Avisar no WhatsApp com linha, horário e GPS</small>
+              </span>
+              <span class="trip-share-cta-arrow" aria-hidden="true">💬 →</span>
+            </button>
           </div>
         </div>
 
@@ -848,12 +876,22 @@
         <div class="settings-block help-settings-card">
           <h3>❓ Central de Ajuda & Guia Animado</h3>
           <p class="settings-desc">
-            Aprenda a usar todas as funções do Meu Busão — busca, integração RMBH, Meu Ponto, GPS ao vivo, Como Ir, Perto de Mim, alarmes e relatos — com animações rápidas.
+            Aprenda a usar todas as funções do Meu Busão — busca, integração RMBH, Meu Ponto, GPS ao vivo, Como Ir, Perto de Mim, alarmes, relatos e avisar que está a caminho — com animações rápidas.
           </p>
           <div class="settings-row">
             <button id="btn-open-help-modal" class="btn-primary-sm" type="button" data-open-help="search">
               Abrir guia animado de funções
             </button>
+          </div>
+        </div>
+
+        <div class="settings-block review-settings-card">
+          <h3>⭐ Avaliar o Meu Busão</h3>
+          <p class="settings-desc">
+            Sua opinião molda as próximas versões. Avalie o Meu Busão na Google Play ou conte o que podemos ajustar.
+          </p>
+          <div class="settings-row">
+            <button id="btn-settings-rate-app" class="btn-secondary" type="button">⭐ Avaliar na Google Play</button>
           </div>
         </div>
 
@@ -1036,13 +1074,109 @@
     </div>
   </div>
 
+  <!-- MODAL: ESTOU A CAMINHO DE CASA (WHATSAPP) -->
+  <div id="trip-share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trip-share-modal-title">
+    <div class="modal-sheet modal-sheet-tall trip-share-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="trip-share-modal-title">🏠 Avisar que estou a caminho</h2>
+          <span class="report-modal-context" id="trip-share-context"></span>
+        </div>
+        <button id="btn-close-trip-share-modal" class="icon-btn-dark" type="button" aria-label="Fechar compartilhamento de viagem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body trip-share-body">
+        <div id="trip-gps-box" class="trip-gps-box">
+          <div class="trip-gps-status-wrap">
+            <span class="trip-gps-dot" id="trip-gps-dot" aria-hidden="true"></span>
+            <span id="trip-gps-status">Aguardando localização GPS...</span>
+          </div>
+          <button id="btn-trip-refresh-gps" class="btn-ghost-xs" type="button">🔄 Atualizar GPS</button>
+        </div>
+
+        <div class="trip-field-block">
+          <label class="trip-field-label">Como está a viagem agora?</label>
+          <div id="trip-status-chips" class="trip-status-chips" role="group" aria-label="Status da viagem">
+            <button type="button" class="trip-chip active" data-status="ongoing">🚌 Estou a caminho</button>
+            <button type="button" class="trip-chip" data-status="soon">⏱️ Faltam poucos minutos</button>
+            <button type="button" class="trip-chip" data-status="delay">⚠️ Trânsito / atraso</button>
+            <button type="button" class="trip-chip" data-status="arriving">🏠 Chegando no ponto!</button>
+          </div>
+        </div>
+
+        <div class="trip-field-block">
+          <label class="trip-field-label" for="trip-dest-select">Destino / Onde vou descer</label>
+          <select id="trip-dest-select" class="text-input trip-select"></select>
+          <input id="trip-dest-custom" type="text" class="text-input" maxlength="60" placeholder="Ex: Casa, Shopping, Praça Sete" value="Casa" />
+          <div id="trip-eta-badge" class="trip-eta-badge hidden" role="status"></div>
+        </div>
+
+        <div class="trip-field-row">
+          <div class="trip-field-block">
+            <label class="trip-field-label" for="trip-vehicle-input">Nº do veículo (opcional)</label>
+            <input id="trip-vehicle-input" type="text" class="text-input" maxlength="12" placeholder="Ex: 20415" />
+          </div>
+        </div>
+
+        <div class="trip-contact-card">
+          <div class="trip-field-label">Contato de confiança (opcional)</div>
+          <div class="trip-contact-grid">
+            <input id="trip-contact-name" type="text" class="text-input" maxlength="40" placeholder="Ex: Mãe, Esposa, João" />
+            <input id="trip-contact-phone" type="tel" class="text-input" maxlength="20" placeholder="WhatsApp com DDD (ex: 31 99999-8888)" />
+          </div>
+          <label class="trip-checkbox-row">
+            <input id="trip-save-contact" type="checkbox" checked />
+            <span>Lembrar este contato neste aparelho</span>
+          </label>
+          <p class="trip-privacy-note">🔒 Sua localização é usada só no seu aparelho e enviada apenas para quem você escolher.</p>
+        </div>
+
+        <div class="trip-field-block">
+          <label class="trip-field-label" for="trip-message-preview">Prévia da mensagem no WhatsApp</label>
+          <pre id="trip-message-preview" class="trip-preview-box"></pre>
+        </div>
+
+        <p id="trip-share-feedback" class="sync-feedback hidden"></p>
+
+        <div class="trip-modal-footer">
+          <button id="btn-send-trip-wa" class="btn-whatsapp-primary" type="button">💬 Enviar pelo WhatsApp</button>
+          <button id="btn-copy-trip-msg" class="btn-secondary" type="button">📋 Copiar texto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE AVALIAÇÃO GOOGLE PLAY -->
+  <div id="review-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="review-modal-title">
+    <div class="modal-sheet review-modal-sheet">
+      <div class="review-modal-head">
+        <button id="btn-close-review-modal" class="icon-btn-dark" type="button" aria-label="Fechar convite de avaliação">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="review-modal-body">
+        <div class="review-stars" aria-hidden="true">★★★★★</div>
+        <h2 id="review-modal-title">Gostando do Meu Busão?</h2>
+        <p class="review-modal-copy">
+          Sua opinião molda as próximas versões. Avalie o Meu Busão ou conte o que podemos ajustar.
+        </p>
+        <div class="review-actions-col">
+          <button id="btn-review-rate" class="btn-review-rate" type="button">⭐ Avaliar na Google Play</button>
+          <button id="btn-review-later" class="btn-review-later" type="button">Lembrar depois</button>
+          <button id="btn-review-decline" class="btn-review-decline" type="button">Não, obrigado!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL DE AJUDA INTERATIVO E ANIMADO -->
   <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
     <div class="modal-sheet help-modal-sheet">
       <div class="modal-head">
         <div>
           <h2 id="help-modal-title">❓ Central de Ajuda — Como usar</h2>
-          <span class="help-head-counter" id="help-step-counter">1 de 8</span>
+          <span class="help-head-counter" id="help-step-counter">1 de 9</span>
         </div>
         <button id="btn-close-help-modal" class="icon-btn-dark" type="button" aria-label="Fechar ajuda">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

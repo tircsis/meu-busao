@@ -290,16 +290,52 @@ public class MainActivity extends AppCompatActivity {
     private class ShareBridge {
         @JavascriptInterface
         public void shareText(String text) {
-            final String safeText = sanitizeText(text, 600);
+            final String safeText = sanitizeText(text, 1200);
             if (safeText.isEmpty()) return;
             runOnUiThread(() -> {
                 try {
                     Intent sendIntent = new Intent(Intent.ACTION_SEND);
                     sendIntent.setType("text/plain");
                     sendIntent.putExtra(Intent.EXTRA_TEXT, safeText);
-                    Intent chooser = Intent.createChooser(sendIntent, "Compartilhar horário do ônibus");
+                    Intent chooser = Intent.createChooser(sendIntent, "Compartilhar no Meu Busão");
                     startActivity(chooser);
                 } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openWhatsApp(String phoneDigits, String text) {
+            final String safeText = sanitizeText(text, 1200);
+            if (safeText.isEmpty()) return;
+            final String rawDigits = phoneDigits == null ? "" : phoneDigits.replaceAll("[^0-9]", "");
+            final String digits = rawDigits.length() > 15 ? rawDigits.substring(0, 15) : rawDigits;
+            final String base = digits.length() >= 10
+                ? "https://wa.me/" + digits
+                : "https://wa.me/";
+            final String url = base + "?text=" + Uri.encode(safeText);
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                    shareText(safeText);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openPlayStore() {
+            final String pkg = getPackageName();
+            runOnUiThread(() -> {
+                try {
+                    Intent marketIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
+                    marketIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(marketIntent);
+                } catch (Exception ignored) {
+                    openExternalUrl("https://play.google.com/store/apps/details?id=" + pkg);
                 }
             });
         }
@@ -598,7 +634,9 @@ public class MainActivity extends AppCompatActivity {
         if (url == null) return false;
         Uri uri = Uri.parse(url);
         String scheme = uri.getScheme();
-        return "https".equalsIgnoreCase(scheme) || "geo".equalsIgnoreCase(scheme);
+        return "https".equalsIgnoreCase(scheme)
+            || "geo".equalsIgnoreCase(scheme)
+            || "market".equalsIgnoreCase(scheme);
     }
 
     private void openExternalUrl(String url) {

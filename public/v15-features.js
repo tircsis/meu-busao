@@ -325,7 +325,78 @@
     return true;
   }
 
-  window.MEUBUSAO_SHARE = { shareBusTime };
+  function normalizeBrPhone(raw) {
+    let digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if ((digits.length === 10 || digits.length === 11) && !digits.startsWith("55")) {
+      digits = "55" + digits;
+    }
+    if (digits.length < 10 || digits.length > 13) {
+      return "";
+    }
+    return digits;
+  }
+
+  async function shareTripStatus({ text, phone = "", preferWhatsApp = true } = {}) {
+    const cleanText = String(text || "").trim();
+    if (!cleanText) return false;
+    const normPhone = normalizeBrPhone(phone);
+
+    // Quando há contato de confiança salvo, abre direto a conversa dele no WhatsApp
+    if (normPhone) {
+      if (window.MeuBusaoShare && typeof window.MeuBusaoShare.openWhatsApp === "function") {
+        try {
+          window.MeuBusaoShare.openWhatsApp(normPhone, cleanText);
+          return true;
+        } catch {
+          // fallback abaixo
+        }
+      }
+      window.open(`https://wa.me/${normPhone}?text=${encodeURIComponent(cleanText)}`, "_blank", "noopener,noreferrer");
+      return true;
+    }
+
+    // Sem número específico: usa ponte nativa Android ou WhatsApp / share sheet
+    if (window.MeuBusaoShare && typeof window.MeuBusaoShare.shareText === "function") {
+      try {
+        window.MeuBusaoShare.shareText(cleanText);
+        return true;
+      } catch {
+        // fallback abaixo
+      }
+    }
+    if (!preferWhatsApp && navigator.share) {
+      try {
+        await navigator.share({ title: "Meu Busão — Estou a caminho", text: cleanText });
+        return true;
+      } catch {
+        // usuário cancelou ou não suportado
+      }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(cleanText)}`, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
+  function openPlayStore() {
+    if (window.MeuBusaoShare && typeof window.MeuBusaoShare.openPlayStore === "function") {
+      try {
+        window.MeuBusaoShare.openPlayStore();
+        return true;
+      } catch {
+        // fallback abaixo
+      }
+    }
+    window.open(PLAY_STORE_URL, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
+  window.MEUBUSAO_SHARE = {
+    shareBusTime,
+    shareTripStatus,
+    openPlayStore,
+    normalizeBrPhone,
+    PLAY_STORE_URL,
+  };
 
   /* ------------------------------------------------------------------------
      4. Utilitários Geográficos + Motor "Perto de Mim" & "Como Chegar"

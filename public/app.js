@@ -12,6 +12,11 @@
   const STORAGE_GMAPS_KEY = "meubusao_gmaps_key_v1";
   const STORAGE_MY_STOPS = "meubusao_my_stops_v1";
   const STORAGE_ALARMS = "meubusao_alarms_v1";
+  const STORAGE_REVIEW_PROMPT = "meubusao_review_prompt_v1";
+  const STORAGE_TRUSTED_CONTACT = "meubusao_trusted_contact_v1";
+  const STORAGE_ACTIVE_TRIP = "meubusao_active_trip_v1";
+  const PLAY_STORE_APP_URL = "https://play.google.com/store/apps/details?id=br.com.meubusao.bh";
+  const WEB_APP_URL = "https://meubusao.app";
 
   function storageKeyForCity(baseKey, cityId) {
     const cid = String(cityId || state.cityId || "bh").toLowerCase();
@@ -160,6 +165,18 @@
 
     simulatedMinutes: null, // null = tempo real BH
     serverMeta: null,
+
+    // Avaliação Google Play & "Estou a caminho de casa"
+    tripShare: {
+      statusKey: "ongoing",
+      gps: null,
+      nearestStop: null,
+      nearestStopIdx: -1,
+      loadingGps: false,
+      gpsError: "",
+      stops: [],
+    },
+    activeTrip: loadJSON(STORAGE_ACTIVE_TRIP, null),
   };
 
   function loadCityScopedUserState(cityId) {
@@ -5867,6 +5884,19 @@
     }
     if (action === "open_cities") {
       openCityModal();
+      return;
+    }
+    if (action === "open_trip_share") {
+      if (state.lineData && state.lineData.route) {
+        openTripShareModal();
+      } else {
+        const sample = state.cityId === "bh" ? "5102" : (state.allLines[0] && state.allLines[0].short_name);
+        if (sample) {
+          openLine(sample).then(() => openTripShareModal());
+        } else {
+          showBrowserView(false);
+        }
+      }
     }
   }
 
@@ -5947,6 +5977,751 @@
   }
 
   /* ------------------------------------------------------------------------
+     Avaliação Google Play (3 dias ou 6 aberturas; trava definitiva em Avaliar / Não, obrigado!)
+     ------------------------------------------------------------------------ */
+
+  const REVIEW_TRIGGER_DAYS = 3;
+  const REVIEW_TRIGGER_OPENS = 6;
+  const REVIEW_OPEN_DEBOUNCE_MS = 30 * 60 * 1000;
+  const REVIEW_SNOOZE_MS = 7 * 86400000;
+
+  function loadReviewState() {
+    const raw = loadJSON(STORAGE_REVIEW_PROMPT, null);
+    return raw && typeof raw === "object" ? raw : {};
+  }
+
+  function saveReviewState(data) {
+    saveJSON(STORAGE_REVIEW_PROMPT, data || {});
+  }
+
+  function trackAppOpenForReview() {
+    const now = Date.now();
+    const data = loadReviewState();
+    let changed = false;
+    if (!Number.isFinite(data.firstSeenAt) || data.firstSeenAt <= 0) {
+      data.firstSeenAt = now;
+      changed = true;
+    }
+    if (!Number.isFinite(data.lastOpenAt) || now - data.lastOpenAt >= REVIEW_OPEN_DEBOUNCE_MS) {
+      data.openCount = (Number(data.openCount) || 0) + 1;
+      data.lastOpenAt = now;
+      changed = true;
+    }
+    if (changed) saveReviewState(data);
+  }
+
+  function isReviewPromptBlocked(data) {
+    return Boolean(
+      data &&
+        (data.neverAskAgain === true ||
+          data.status === "rated" ||
+          data.status === "declined")
+    );
+  }
+
+  function shouldShowReviewPrompt() {
+    const data = loadReviewState();
+    // Trava absoluta: após avaliar ou clicar em "Não, obrigado!", nunca mais importuna.
+    if (isReviewPromptBlocked(data)) return false;
+
+    const params = new URLSearchParams(window.location.search);
+    const forceTest = params.get("testReview") === "1";
+
+    const isAndroid = isAndroidAppEnv() || /Android/i.test(navigator.userAgent || "");
+    if (!forceTest && !isAndroid) return false;
+
+    const now = Date.now();
+    if (!forceTest && Number.isFinite(data.snoozeUntil) && now < data.snoozeUntil) {
+      return false;
+    }
+
+    const firstSeen = Number(data.firstSeenAt) || now;
+    const elapsedDays = (now - firstSeen) / 86400000;
+    const opens = Number(data.openCount) || 0;
+    return elapsedDays >= REVIEW_TRIGGER_DAYS || opens >= REVIEW_TRIGGER_OPENS;
+  }
+
+  function openReviewModal() {
+    const modal = $("review-modal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+  }
+
+  function closeReviewModal() {
+    const modal = $("review-modal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function handleReviewRate() {
+    const data = loadReviewState();
+    data.neverAskAgain = true;
+    data.status = "rated";
+    data.ratedAt = Date.now();
+    saveReviewState(data);
+    closeReviewModal();
+    if (window.MEUBUSAO_SHARE && typeof window.MEUBUSAO_SHARE.openPlayStore === "function") {
+      window.MEUBUSAO_SHARE.openPlayStore();
+    } else {
+      window.open(PLAY_STORE_APP_URL, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function handleReviewDecline() {
+    const data = loadReviewState();
+    data.neverAskAgain = true;
+    data.status = "declined";
+    data.declinedAt = Date.now();
+    saveReviewState(data);
+    closeReviewModal();
+  }
+
+  function handleReviewLater() {
+    const data = loadReviewState();
+    if (isReviewPromptBlocked(data)) {
+      closeReviewModal();
+      return;
+    }
+    data.dismissCount = (Number(data.dismissCount) || 0) + 1;
+    data.snoozeUntil = Date.now() + REVIEW_SNOOZE_MS;
+    saveReviewState(data);
+    closeReviewModal();
+  }
+
+  function scheduleReviewPromptCheck() {
+    setTimeout(() => {
+      if (!shouldShowReviewPrompt()) return;
+      if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+      openReviewModal();
+    }, 2500);
+  }
+
+  /* ------------------------------------------------------------------------
+     "Estou a Caminho de Casa" — Compartilhar viagem no WhatsApp
+     ------------------------------------------------------------------------ */
+
+  const ACTIVE_TRIP_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+  const TRIP_STATUS_HEADERS = {
+    ongoing: "🏠 *Estou a caminho de casa!*",
+    soon: "⏱️ *Faltam poucos minutos para eu chegar!*",
+    delay: "⚠️ *Estou no ônibus, mas há trânsito/atraso.*",
+    arriving: "🏠 *Estou chegando no ponto!*",
+  };
+
+  function getActiveDirectionObj() {
+    if (!state.lineData || !Array.isArray(state.lineData.directions)) return null;
+    return (
+      state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey) ||
+      state.lineData.directions[0] ||
+      null
+    );
+  }
+
+  function getRecentDepartureTime() {
+    if (!state.lineData || !state.activeDirectionKey || !state.lineData.schedules) return "";
+    const bh = getBHNow();
+    const dayKey = state.activeDay || bh.todayType || "util";
+    const sched = state.lineData.schedules[state.activeDirectionKey];
+    const slots = (sched && Array.isArray(sched[dayKey]) && sched[dayKey]) || [];
+    if (!slots.length) return "";
+    // Busca a última saída nos últimos 90 min (provável ônibus em que o usuário embarcou)
+    let latest = null;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (!s || !Number.isFinite(s.minutes)) continue;
+      if (s.minutes <= bh.minutes && bh.minutes - s.minutes <= 90) {
+        latest = s;
+      }
+    }
+    return latest && latest.time ? String(latest.time) : "";
+  }
+
+  function findNearestStopOnDirection(lat, lon, stops) {
+    if (!Array.isArray(stops) || !stops.length) return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const haversine =
+      window.MEUBUSAO_GEO && typeof window.MEUBUSAO_GEO.haversineMeters === "function"
+        ? window.MEUBUSAO_GEO.haversineMeters
+        : null;
+    if (!haversine) return null;
+
+    let best = null;
+    for (let i = 0; i < stops.length; i++) {
+      const st = stops[i];
+      if (!st || !Number.isFinite(Number(st.lat)) || !Number.isFinite(Number(st.lon))) continue;
+      const distM = haversine(lat, lon, Number(st.lat), Number(st.lon));
+      if (!best || distM < best.distM) {
+        best = { stop: st, index: i, distM };
+      }
+    }
+    if (!best || best.distM > 1500) return null;
+    return best;
+  }
+
+  function getTripDestinationInfo() {
+    const sel = $("trip-dest-select");
+    const customInput = $("trip-dest-custom");
+    const customVal = customInput ? customInput.value.trim() : "";
+    const stops = state.tripShare.stops || [];
+    if (!sel || !sel.value || sel.value === "__custom__") {
+      return { label: customVal || "Casa", stopSeq: null, stopIdx: -1 };
+    }
+    const seq = Number(sel.value);
+    const idx = stops.findIndex((s) => Number(s.seq) === seq);
+    if (idx >= 0) {
+      const st = stops[idx];
+      const lbl = st.stop_name || st.street_name || customVal || "Destino";
+      return { label: lbl, stopSeq: seq, stopIdx: idx };
+    }
+    return { label: customVal || "Casa", stopSeq: null, stopIdx: -1 };
+  }
+
+  function computeTripEta(stops, nearestIdx, destIdx) {
+    if (!Array.isArray(stops) || nearestIdx < 0 || destIdx <= nearestIdx) return null;
+    const cur = stops[nearestIdx];
+    const dest = stops[destIdx];
+    if (!cur || !dest) return null;
+    const curOff = Number(cur.time_offset_min);
+    const destOff = Number(dest.time_offset_min);
+    if (!Number.isFinite(curOff) || !Number.isFinite(destOff) || destOff < curOff) return null;
+    const etaMin = Math.max(1, Math.round(destOff - curOff));
+    const bh = getBHNow();
+    return {
+      etaMin,
+      etaClock: formatMinutesHHMM(bh.minutes + etaMin),
+      stopsLeft: destIdx - nearestIdx,
+    };
+  }
+
+  function getTripPromoFooter() {
+    return (
+      `📲 Acompanhe horários e trajetos de ônibus grátis no *Meu Busão*:\n` +
+      `${PLAY_STORE_APP_URL}\n` +
+      `🌐 ${WEB_APP_URL}`
+    );
+  }
+
+  function buildTripShareMessage(mode = "status", overrideTrip = null) {
+    const bh = getBHNow();
+    const trip = overrideTrip || null;
+    const lineCode = trip
+      ? trip.lineCode
+      : (state.lineData && state.lineData.route && state.lineData.route.short_name) || "";
+    const lineName = trip
+      ? trip.lineName
+      : (state.lineData && state.lineData.route && (state.lineData.route.long_name || state.lineData.route.short_name)) || "";
+    const dirObj = trip ? null : getActiveDirectionObj();
+    const dirLabel = trip
+      ? trip.dirLabel || ""
+      : dirObj && dirObj.mode_label && dirObj.mode_label !== "Principal"
+        ? dirObj.mode_label
+        : (dirObj && dirObj.headsign) || "";
+
+    if (mode === "arrived") {
+      return (
+        `✅ *Cheguei bem!*\n` +
+        `🏠 Já desembarquei da linha *${lineCode}* (${lineName}) às ${bh.hhmm}.\n\n` +
+        getTripPromoFooter()
+      );
+    }
+
+    const statusKey = (trip && trip.statusKey) || state.tripShare.statusKey || "ongoing";
+    const header = TRIP_STATUS_HEADERS[statusKey] || TRIP_STATUS_HEADERS.ongoing;
+    const depTime = trip ? trip.depTime || "" : getRecentDepartureTime();
+    const vehicleInput = $("trip-vehicle-input");
+    const vehicleNo = trip ? trip.vehicleNo || "" : vehicleInput ? vehicleInput.value.trim() : "";
+    const destInfo = trip
+      ? { label: trip.destLabel || "Casa", stopIdx: -1 }
+      : getTripDestinationInfo();
+    const gps = trip ? trip.gps || null : state.tripShare.gps;
+    const nearest = trip ? trip.nearestStop || null : state.tripShare.nearestStop;
+    const eta = trip
+      ? trip.eta || null
+      : computeTripEta(state.tripShare.stops, state.tripShare.nearestStopIdx, destInfo.stopIdx);
+
+    const lines = [header, ""];
+    lines.push(`🚌 *Linha:* ${lineCode} — ${lineName}${dirLabel ? ` (${dirLabel})` : ""}`);
+    lines.push(`🕒 *Horário:* ${bh.hhmm}${depTime ? ` (saída das ${depTime})` : ""}`);
+    if (eta) {
+      lines.push(
+        `⏱️ *Previsão de chegada:* ~${eta.etaMin} min (por volta das ${eta.etaClock} — ${eta.stopsLeft} parada${eta.stopsLeft > 1 ? "s" : ""})`
+      );
+    }
+    if (nearest && (nearest.stop_name || nearest.street_name)) {
+      lines.push(`📍 *Perto de:* ${nearest.stop_name || nearest.street_name}`);
+    }
+    if (destInfo.label) {
+      lines.push(`🎯 *Destino:* ${destInfo.label}`);
+    }
+    if (vehicleNo) {
+      lines.push(`🚍 *Veículo:* ${vehicleNo}`);
+    }
+    if (gps && Number.isFinite(gps.lat) && Number.isFinite(gps.lon)) {
+      lines.push(`🗺️ *Minha localização agora:* https://maps.google.com/?q=${gps.lat.toFixed(5)},${gps.lon.toFixed(5)}`);
+    }
+    lines.push("");
+    lines.push(getTripPromoFooter());
+    return lines.join("\n");
+  }
+
+  function showTripFeedback(msg, isError = false) {
+    const fb = $("trip-share-feedback");
+    if (!fb) return;
+    if (!msg) {
+      fb.classList.add("hidden");
+      fb.textContent = "";
+      return;
+    }
+    fb.textContent = msg;
+    fb.classList.remove("hidden");
+    fb.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function updateTripGpsUI() {
+    const dot = $("trip-gps-dot");
+    const status = $("trip-gps-status");
+    const box = $("trip-gps-box");
+    if (!dot || !status || !box) return;
+
+    box.classList.remove("is-ready", "is-loading", "is-error");
+    if (state.tripShare.loadingGps) {
+      box.classList.add("is-loading");
+      status.textContent = "Obtendo sua localização GPS...";
+      return;
+    }
+    if (state.tripShare.gps) {
+      box.classList.add("is-ready");
+      const acc = state.tripShare.gps.accuracy ? ` (±${state.tripShare.gps.accuracy}m)` : "";
+      if (state.tripShare.nearestStop) {
+        const nm = state.tripShare.nearestStop.stop_name || state.tripShare.nearestStop.street_name;
+        status.textContent = `GPS ativo${acc} • Perto de: ${nm}`;
+      } else {
+        status.textContent = `GPS ativo${acc} • Link do mapa incluído`;
+      }
+      return;
+    }
+    box.classList.add("is-error");
+    status.textContent =
+      state.tripShare.gpsError ||
+      "GPS indisponível no momento — você ainda pode enviar linha, horário e destino.";
+  }
+
+  function updateTripPreviewAndEta() {
+    const preview = $("trip-message-preview");
+    const etaBadge = $("trip-eta-badge");
+    const destInfo = getTripDestinationInfo();
+    const eta = computeTripEta(state.tripShare.stops, state.tripShare.nearestStopIdx, destInfo.stopIdx);
+    if (etaBadge) {
+      if (eta) {
+        etaBadge.textContent = `⏱️ Previsão estimada: ~${eta.etaMin} min (chegada ~${eta.etaClock} • ${eta.stopsLeft} parada${eta.stopsLeft > 1 ? "s" : ""})`;
+        etaBadge.classList.remove("hidden");
+      } else {
+        etaBadge.classList.add("hidden");
+        etaBadge.textContent = "";
+      }
+    }
+    if (preview) {
+      preview.textContent = buildTripShareMessage("status");
+    }
+  }
+
+  function syncTripDestCustomVisibility() {
+    const sel = $("trip-dest-select");
+    const customInput = $("trip-dest-custom");
+    if (!sel || !customInput) return;
+    const isCustom = !sel.value || sel.value === "__custom__";
+    customInput.classList.toggle("hidden", !isCustom);
+  }
+
+  function populateTripDestSelect() {
+    const sel = $("trip-dest-select");
+    const customInput = $("trip-dest-custom");
+    if (!sel) return;
+    const stops = (state.tripShare.stops || []).filter(
+      (s) => s && (s.stop_name || s.street_name)
+    );
+    const myStop = getActiveMyStop();
+    const opts = [
+      `<option value="__custom__">✍️ Digitar destino livre (ex: Casa)</option>`,
+    ];
+    stops.forEach((st) => {
+      const label = st.stop_name || st.street_name;
+      const seq = Number(st.seq);
+      const isMine = myStop && Number(myStop.seq) === seq;
+      opts.push(
+        `<option value="${escapeHtml(String(seq))}">${isMine ? "📍 " : ""}${escapeHtml(label)}${isMine ? " (Meu Ponto)" : ""}</option>`
+      );
+    });
+    sel.innerHTML = opts.join("");
+    if (myStop && stops.some((s) => Number(s.seq) === Number(myStop.seq))) {
+      sel.value = String(myStop.seq);
+    } else {
+      sel.value = "__custom__";
+      if (customInput && !customInput.value.trim()) customInput.value = "Casa";
+    }
+    syncTripDestCustomVisibility();
+  }
+
+  async function refreshTripGps() {
+    if (!window.MEUBUSAO_GEO || typeof window.MEUBUSAO_GEO.requestUserLocation !== "function") {
+      state.tripShare.loadingGps = false;
+      state.tripShare.gpsError = "GPS não suportado neste navegador.";
+      updateTripGpsUI();
+      updateTripPreviewAndEta();
+      return null;
+    }
+    state.tripShare.loadingGps = true;
+    state.tripShare.gpsError = "";
+    updateTripGpsUI();
+    try {
+      const coords = await window.MEUBUSAO_GEO.requestUserLocation();
+      state.tripShare.gps = coords;
+      const near = findNearestStopOnDirection(coords.lat, coords.lon, state.tripShare.stops);
+      state.tripShare.nearestStop = near ? near.stop : null;
+      state.tripShare.nearestStopIdx = near ? near.index : -1;
+      state.tripShare.gpsError = "";
+      return coords;
+    } catch (err) {
+      state.tripShare.gpsError = (err && err.message) || "Não foi possível obter o GPS agora.";
+      return null;
+    } finally {
+      state.tripShare.loadingGps = false;
+      updateTripGpsUI();
+      updateTripPreviewAndEta();
+    }
+  }
+
+  async function openTripShareModal() {
+    if (!state.lineData || !state.lineData.route) return;
+    const modal = $("trip-share-modal");
+    if (!modal) return;
+
+    const route = state.lineData.route;
+    const dirObj = getActiveDirectionObj();
+    const city = getActiveCityObj();
+    const ctx = $("trip-share-context");
+    if (ctx) {
+      const parts = [`Linha ${route.short_name} — ${route.long_name || ""}`];
+      if (dirObj && dirObj.mode_label && dirObj.mode_label !== "Principal") parts.push(dirObj.mode_label);
+      if (city && city.name) parts.push(city.name);
+      ctx.textContent = parts.filter(Boolean).join(" • ");
+    }
+
+    // Reset de status e feedback
+    state.tripShare.statusKey = "ongoing";
+    state.tripShare.nearestStop = null;
+    state.tripShare.nearestStopIdx = -1;
+    state.tripShare.stops = [];
+    document.querySelectorAll("#trip-status-chips .trip-chip").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.status === "ongoing");
+    });
+    showTripFeedback("");
+
+    // Carrega contato de confiança salvo
+    const savedContact = loadJSON(STORAGE_TRUSTED_CONTACT, null);
+    const nameEl = $("trip-contact-name");
+    const phoneEl = $("trip-contact-phone");
+    const saveChk = $("trip-save-contact");
+    if (nameEl) nameEl.value = (savedContact && savedContact.name) || "";
+    if (phoneEl) phoneEl.value = (savedContact && savedContact.phone) || "";
+    if (saveChk) saveChk.checked = true;
+
+    // Popula paradas se já estiverem em cache (ou busca em segundo plano)
+    const cachedItin = state.activeDirectionKey ? state.itineraryCache[state.activeDirectionKey] : null;
+    state.tripShare.stops = (cachedItin && Array.isArray(cachedItin.stops) && cachedItin.stops) || [];
+    populateTripDestSelect();
+    updateTripGpsUI();
+    updateTripPreviewAndEta();
+    modal.classList.remove("hidden");
+
+    if (!state.tripShare.stops.length && state.activeDirectionKey) {
+      loadItinerary(state.activeDirectionKey)
+        .then((itin) => {
+          if (modal.classList.contains("hidden")) return;
+          state.tripShare.stops = (itin && Array.isArray(itin.stops) && itin.stops) || [];
+          populateTripDestSelect();
+          if (state.tripShare.gps) {
+            const near = findNearestStopOnDirection(
+              state.tripShare.gps.lat,
+              state.tripShare.gps.lon,
+              state.tripShare.stops
+            );
+            state.tripShare.nearestStop = near ? near.stop : null;
+            state.tripShare.nearestStopIdx = near ? near.index : -1;
+          }
+          updateTripGpsUI();
+          updateTripPreviewAndEta();
+        })
+        .catch(() => null);
+    }
+
+    refreshTripGps();
+  }
+
+  function closeTripShareModal() {
+    const modal = $("trip-share-modal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function getValidActiveTrip() {
+    const t = state.activeTrip;
+    if (!t || typeof t !== "object" || !t.lineCode) return null;
+    if (Date.now() - Number(t.updatedAt || 0) > ACTIVE_TRIP_MAX_AGE_MS) {
+      state.activeTrip = null;
+      saveJSON(STORAGE_ACTIVE_TRIP, null);
+      return null;
+    }
+    return t;
+  }
+
+  function renderActiveTripBar() {
+    const bar = $("active-trip-bar");
+    if (!bar) return;
+    const trip = getValidActiveTrip();
+    if (!trip) {
+      bar.classList.add("hidden");
+      return;
+    }
+    const titleEl = $("active-trip-title");
+    const subEl = $("active-trip-sub");
+    const contactPart = trip.contactName ? ` → ${trip.contactName}` : "";
+    if (titleEl) titleEl.textContent = `Linha ${trip.lineCode}${contactPart}`;
+    if (subEl) {
+      const updated = trip.updatedHHMM ? `Atualizado às ${trip.updatedHHMM}` : "Em andamento";
+      const destPart = trip.destLabel ? ` • Destino: ${trip.destLabel}` : "";
+      subEl.textContent = `${updated}${destPart}`;
+    }
+    bar.classList.remove("hidden");
+  }
+
+  function persistActiveTrip(contactName, contactPhone) {
+    if (!state.lineData || !state.lineData.route) return;
+    const dirObj = getActiveDirectionObj();
+    const destInfo = getTripDestinationInfo();
+    const vehicleInput = $("trip-vehicle-input");
+    const bh = getBHNow();
+    const eta = computeTripEta(state.tripShare.stops, state.tripShare.nearestStopIdx, destInfo.stopIdx);
+    const trip = {
+      lineCode: state.lineData.route.short_name,
+      lineName: state.lineData.route.long_name || state.lineData.route.short_name,
+      dirLabel:
+        dirObj && dirObj.mode_label && dirObj.mode_label !== "Principal"
+          ? dirObj.mode_label
+          : (dirObj && dirObj.headsign) || "",
+      depTime: getRecentDepartureTime(),
+      vehicleNo: vehicleInput ? vehicleInput.value.trim() : "",
+      destLabel: destInfo.label,
+      statusKey: state.tripShare.statusKey || "ongoing",
+      contactName: contactName || "",
+      contactPhone: contactPhone || "",
+      gps: state.tripShare.gps || null,
+      nearestStop: state.tripShare.nearestStop || null,
+      eta,
+      updatedHHMM: bh.hhmm,
+      updatedAt: Date.now(),
+    };
+    state.activeTrip = trip;
+    saveJSON(STORAGE_ACTIVE_TRIP, trip);
+    renderActiveTripBar();
+  }
+
+  function clearActiveTrip() {
+    state.activeTrip = null;
+    try {
+      localStorage.removeItem(STORAGE_ACTIVE_TRIP);
+    } catch {
+      // ignore
+    }
+    renderActiveTripBar();
+  }
+
+  async function handleSendTripWhatsApp() {
+    const nameEl = $("trip-contact-name");
+    const phoneEl = $("trip-contact-phone");
+    const saveChk = $("trip-save-contact");
+    const contactName = nameEl ? nameEl.value.trim() : "";
+    const contactPhone = phoneEl ? phoneEl.value.trim() : "";
+
+    if (saveChk && saveChk.checked) {
+      saveJSON(STORAGE_TRUSTED_CONTACT, { name: contactName, phone: contactPhone });
+    }
+
+    const msg = buildTripShareMessage("status");
+    persistActiveTrip(contactName, contactPhone);
+    if (window.MEUBUSAO_SHARE && typeof window.MEUBUSAO_SHARE.shareTripStatus === "function") {
+      await window.MEUBUSAO_SHARE.shareTripStatus({
+        text: msg,
+        phone: contactPhone,
+        preferWhatsApp: true,
+      });
+    } else {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+    }
+    showTripFeedback("✅ Viagem iniciada! Use a barra no topo para atualizar ou avisar quando chegar.");
+    setTimeout(closeTripShareModal, 450);
+  }
+
+  async function handleCopyTripMessage() {
+    const msg = buildTripShareMessage("status");
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(msg);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = msg;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      showTripFeedback("📋 Mensagem copiada! Agora é só colar no WhatsApp.");
+    } catch {
+      showTripFeedback("Não foi possível copiar automaticamente. Selecione o texto da prévia.", true);
+    }
+  }
+
+  async function handleTripQuickUpdate() {
+    const trip = getValidActiveTrip();
+    if (!trip) return;
+    const btn = $("btn-trip-quick-update");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ GPS...";
+    }
+    try {
+      if (window.MEUBUSAO_GEO && typeof window.MEUBUSAO_GEO.requestUserLocation === "function") {
+        const coords = await Promise.race([
+          window.MEUBUSAO_GEO.requestUserLocation(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000)),
+        ]);
+        if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon)) {
+          trip.gps = coords;
+        }
+      }
+    } catch {
+      // mantém última posição conhecida se houver
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "📍 Atualizar";
+      }
+    }
+    const bh = getBHNow();
+    trip.updatedHHMM = bh.hhmm;
+    trip.updatedAt = Date.now();
+    state.activeTrip = trip;
+    saveJSON(STORAGE_ACTIVE_TRIP, trip);
+    renderActiveTripBar();
+
+    const msg = buildTripShareMessage("status", trip);
+    if (window.MEUBUSAO_SHARE && typeof window.MEUBUSAO_SHARE.shareTripStatus === "function") {
+      await window.MEUBUSAO_SHARE.shareTripStatus({
+        text: msg,
+        phone: trip.contactPhone || "",
+        preferWhatsApp: true,
+      });
+    } else {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  async function handleTripArrived() {
+    const trip = getValidActiveTrip();
+    if (!trip) {
+      clearActiveTrip();
+      return;
+    }
+    const msg = buildTripShareMessage("arrived", trip);
+    const phone = trip.contactPhone || "";
+    clearActiveTrip();
+    if (window.MEUBUSAO_SHARE && typeof window.MEUBUSAO_SHARE.shareTripStatus === "function") {
+      await window.MEUBUSAO_SHARE.shareTripStatus({
+        text: msg,
+        phone,
+        preferWhatsApp: true,
+      });
+    } else {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function bindReviewAndTripShareEvents() {
+    // Avaliação Google Play
+    const btnReviewRate = $("btn-review-rate");
+    const btnReviewLater = $("btn-review-later");
+    const btnReviewDecline = $("btn-review-decline");
+    const btnCloseReview = $("btn-close-review-modal");
+    const btnSettingsRate = $("btn-settings-rate-app");
+    const reviewModal = $("review-modal");
+
+    if (btnReviewRate) btnReviewRate.addEventListener("click", handleReviewRate);
+    if (btnReviewDecline) btnReviewDecline.addEventListener("click", handleReviewDecline);
+    if (btnReviewLater) btnReviewLater.addEventListener("click", handleReviewLater);
+    if (btnCloseReview) btnCloseReview.addEventListener("click", handleReviewLater);
+    if (btnSettingsRate) btnSettingsRate.addEventListener("click", handleReviewRate);
+    if (reviewModal) {
+      reviewModal.addEventListener("click", (e) => {
+        if (e.target === reviewModal) handleReviewLater();
+      });
+    }
+
+    // "Estou a caminho de casa"
+    const btnOpenTrip = $("btn-open-trip-share");
+    const btnCloseTrip = $("btn-close-trip-share-modal");
+    const tripModal = $("trip-share-modal");
+    const btnRefreshGps = $("btn-trip-refresh-gps");
+    const destSelect = $("trip-dest-select");
+    const destCustom = $("trip-dest-custom");
+    const vehicleInput = $("trip-vehicle-input");
+    const btnSendWa = $("btn-send-trip-wa");
+    const btnCopyMsg = $("btn-copy-trip-msg");
+    const chipsWrap = $("trip-status-chips");
+    const btnQuickUpdate = $("btn-trip-quick-update");
+    const btnArrived = $("btn-trip-arrived");
+    const btnDismissTrip = $("btn-trip-dismiss");
+
+    if (btnOpenTrip) btnOpenTrip.addEventListener("click", openTripShareModal);
+    if (btnCloseTrip) btnCloseTrip.addEventListener("click", closeTripShareModal);
+    if (tripModal) {
+      tripModal.addEventListener("click", (e) => {
+        if (e.target === tripModal) closeTripShareModal();
+      });
+    }
+    if (btnRefreshGps) btnRefreshGps.addEventListener("click", refreshTripGps);
+    if (destSelect) {
+      destSelect.addEventListener("change", () => {
+        syncTripDestCustomVisibility();
+        updateTripPreviewAndEta();
+      });
+    }
+    if (destCustom) destCustom.addEventListener("input", updateTripPreviewAndEta);
+    if (vehicleInput) vehicleInput.addEventListener("input", updateTripPreviewAndEta);
+    if (btnSendWa) btnSendWa.addEventListener("click", handleSendTripWhatsApp);
+    if (btnCopyMsg) btnCopyMsg.addEventListener("click", handleCopyTripMessage);
+    if (chipsWrap) {
+      chipsWrap.addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-status]");
+        if (!chip) return;
+        state.tripShare.statusKey = chip.dataset.status || "ongoing";
+        chipsWrap.querySelectorAll(".trip-chip").forEach((b) => {
+          b.classList.toggle("active", b === chip);
+        });
+        updateTripPreviewAndEta();
+      });
+    }
+    if (btnQuickUpdate) btnQuickUpdate.addEventListener("click", handleTripQuickUpdate);
+    if (btnArrived) btnArrived.addEventListener("click", handleTripArrived);
+    if (btnDismissTrip) btnDismissTrip.addEventListener("click", clearActiveTrip);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (tripModal && !tripModal.classList.contains("hidden")) closeTripShareModal();
+      else if (reviewModal && !reviewModal.classList.contains("hidden")) handleReviewLater();
+    });
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
 
@@ -5956,6 +6731,9 @@
     bindV2Events();
     bindBillingEvents();
     bindDesktopAndHelpEvents();
+    bindReviewAndTripShareEvents();
+    trackAppOpenForReview();
+    renderActiveTripBar();
     syncBillingFromNative();
     initWebAdSenseBanner();
     updateAlarmHeaderBadge();
@@ -5991,6 +6769,9 @@
     } else if (state.startupLines && state.startupLines.length > 0) {
       openLine(state.startupLines[0], false);
     }
+
+    // Convite suave para avaliação na Google Play (respeita trava definitiva de rated/declined)
+    scheduleReviewPromptCheck();
   }
 
   init();
