@@ -56,6 +56,11 @@ const VALID_CITIES = new Set([
   "juizdefora",
   "betim",
   "montesclaros",
+  "uberaba",
+  "governadorvaladares",
+  "divinopolis",
+  "setelagoas",
+  "ipatinga",
   "uberlandia",
   "ribeiraodasneves",
   "sp",
@@ -599,6 +604,11 @@ const WORKER_NEWS_SOURCES = {
   juizdefora: { name: "SMU / Prefeitura de Juiz de Fora", url: "https://www.pjf.mg.gov.br/secretarias/smu/portal-de-servicos/transporte/onibus.html", mirror: "https://meubusao.app/data/cities/juizdefora/news_juizdefora.json" },
   betim: { name: "ECOS / Prefeitura de Betim", url: "https://www.betim.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/betim/news_betim.json" },
   montesclaros: { name: "MCTrans / MocBus", url: "https://portal.montesclaros.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/montesclaros/news_montesclaros.json" },
+  uberaba: { name: "SETR / Prefeitura de Uberaba", url: "https://www.uberaba.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/uberaba/news_uberaba.json" },
+  governadorvaladares: { name: "SMOSU / Prefeitura de Gov. Valadares", url: "https://www.valadares.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/governadorvaladares/news_governadorvaladares.json" },
+  divinopolis: { name: "SETTRANS / Prefeitura de Divinópolis", url: "https://www.divinopolis.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/divinopolis/news_divinopolis.json" },
+  setelagoas: { name: "SELTRANS / Prefeitura de Sete Lagoas", url: "https://www.setelagoas.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/setelagoas/news_setelagoas.json" },
+  ipatinga: { name: "SESUMA / Prefeitura de Ipatinga", url: "https://www.ipatinga.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/ipatinga/news_ipatinga.json" },
 };
 
 async function handleGetOfficialNews(url, ctx) {
@@ -730,6 +740,46 @@ async function handleGetOfficialNews(url, ctx) {
         "moc",
         /(ônibus|onibus|transporte|trânsito|transito|mctrans|mocbus|mobilidade|avenida|ponte|viário|viario)/i,
         [" - Prefeitura Montes Claros"]
+      );
+    } else if (cityId === "uberaba") {
+      items = await fetchGoogleRssNews(
+        "site:uberaba.mg.gov.br (onibus OR transporte OR transito OR BRT OR vetor OR mobilidade OR interdicao)",
+        "SETR / Pref. Uberaba",
+        "ura",
+        /(ônibus|onibus|transporte|trânsito|transito|brt|vetor|mobilidade|interdi|desvio|linha|tarifa)/i,
+        [" - Prefeitura Municipal de Uberaba", " - Prefeitura de Uberaba"]
+      );
+    } else if (cityId === "governadorvaladares") {
+      items = await fetchGoogleRssNews(
+        "site:valadares.mg.gov.br (onibus OR transporte OR transito OR mobilidade OR interdicao OR tarifa)",
+        "SMOSU / Pref. Gov. Valadares",
+        "gv",
+        /(ônibus|onibus|transporte|trânsito|transito|mobilidade|interdi|desvio|linha|tarifa|smosu)/i,
+        [" - Prefeitura Municipal de Governador Valadares", " - Prefeitura de Governador Valadares"]
+      );
+    } else if (cityId === "divinopolis") {
+      items = await fetchGoogleRssNews(
+        "site:divinopolis.mg.gov.br (onibus OR transporte OR transito OR SETTRANS OR mobilidade OR interdicao)",
+        "SETTRANS / Pref. Divinópolis",
+        "div",
+        /(ônibus|onibus|transporte|trânsito|transito|settrans|mobilidade|interdi|desvio|linha|tarifa)/i,
+        [" - Prefeitura de Divinópolis", " - Prefeitura Municipal de Divinópolis"]
+      );
+    } else if (cityId === "setelagoas") {
+      items = await fetchGoogleRssNews(
+        "site:setelagoas.mg.gov.br (onibus OR transporte OR transito OR SELTRANS OR mobilidade OR interdicao)",
+        "SELTRANS / Pref. Sete Lagoas",
+        "sl",
+        /(ônibus|onibus|transporte|trânsito|transito|seltrans|mobilidade|interdi|desvio|linha|tarifa|turi)/i,
+        [" - Prefeitura Municipal de Sete Lagoas", " - Prefeitura de Sete Lagoas"]
+      );
+    } else if (cityId === "ipatinga") {
+      items = await fetchGoogleRssNews(
+        "site:ipatinga.mg.gov.br (onibus OR transporte OR transito OR mobilidade OR interdicao OR saritur)",
+        "SESUMA / Pref. Ipatinga",
+        "ipa",
+        /(ônibus|onibus|transporte|trânsito|transito|mobilidade|interdi|desvio|linha|tarifa|saritur|autotrans)/i,
+        [" - Prefeitura Municipal de Ipatinga", " - Prefeitura de Ipatinga"]
       );
     }
 
@@ -1062,6 +1112,41 @@ const CITY_GEO_META = {
     lon: -43.862,
     bbox: "-43.96,-16.82,-43.76,-16.64",
     viewbox: "-43.96,-16.64,-43.76,-16.82",
+  },
+  uberaba: {
+    name: "Uberaba",
+    lat: -19.747,
+    lon: -47.932,
+    bbox: "-48.06,-19.84,-47.82,-19.65",
+    viewbox: "-48.06,-19.65,-47.82,-19.84",
+  },
+  governadorvaladares: {
+    name: "Governador Valadares",
+    lat: -18.851,
+    lon: -41.95,
+    bbox: "-42.06,-18.95,-41.84,-18.76",
+    viewbox: "-42.06,-18.76,-41.84,-18.95",
+  },
+  divinopolis: {
+    name: "Divinópolis",
+    lat: -20.139,
+    lon: -44.884,
+    bbox: "-45.00,-20.24,-44.78,-20.04",
+    viewbox: "-45.00,-20.04,-44.78,-20.24",
+  },
+  setelagoas: {
+    name: "Sete Lagoas",
+    lat: -19.466,
+    lon: -44.247,
+    bbox: "-44.36,-19.56,-44.14,-19.37",
+    viewbox: "-44.36,-19.37,-44.14,-19.56",
+  },
+  ipatinga: {
+    name: "Ipatinga",
+    lat: -19.468,
+    lon: -42.537,
+    bbox: "-42.66,-19.57,-42.42,-19.37",
+    viewbox: "-42.66,-19.37,-42.42,-19.57",
   },
 };
 

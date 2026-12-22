@@ -735,13 +735,73 @@ def _fetch_text(url: str, data: bytes = None, headers: dict = None, timeout: int
         return resp.read().decode("utf-8", errors="replace")
 
 
-def build_betim(force: bool = False):
+BUS2YOU_CITIES = {
+    "betim": {
+        "project_id": "58mjg",
+        "agency_name": "ECOS / Prefeitura de Betim",
+        "portal_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
+        "fare": 5.95,
+        "color": "0E7490",
+    },
+    "uberaba": {
+        "project_id": "2sqqw",
+        "agency_name": "SETR / Transube",
+        "portal_url": "https://www.uberaba.mg.gov.br/portal/conteudo,25484",
+        "fare": 0.0,
+        "color": "0284C7",
+    },
+    "governadorvaladares": {
+        "project_id": "1ugko",
+        "agency_name": "SMOSU / Mobi GV",
+        "portal_url": "https://mobigv.com.br/linhas-e-horarios/",
+        "fare": 0.0,
+        "color": "0F766E",
+    },
+    "setelagoas": {
+        "project_id": "5cwz4",
+        "agency_name": "SELTRANS / Turi",
+        "portal_url": "https://www.setelagoas.mg.gov.br/",
+        "fare": 0.0,
+        "color": "1D4ED8",
+    },
+    "ipatinga": {
+        "project_id": "56hcb",
+        "agency_name": "SESUMA / Saritur (Autotrans)",
+        "portal_url": "https://www.saritur.com.br/urbano/",
+        "fare": 5.50,
+        "color": "0369A1",
+    },
+}
+
+SEASONAL_SERVICE_RE = re.compile(
+    r"f[eé]rias|natal|recesso|carnaval|ano\s*novo|antes\s+natal|ref\s+de\s+natal|rodovi[aá]rio",
+    re.IGNORECASE,
+)
+
+
+def _bus2you_day_type(sv_name: str) -> str:
+    low = (sv_name or "").lower()
+    if "sab" in low or "sáb" in low:
+        return "sabado"
+    if "dom" in low or "fer" in low:
+        return "domingo"
+    return "util"
+
+
+def _merge_dep_buckets(dst_bucket: dict, src_bucket: dict):
+    for dt in ("util", "sabado", "domingo"):
+        for tstr, item in src_bucket.get(dt, {}).items():
+            if tstr not in dst_bucket[dt]:
+                dst_bucket[dt][tstr] = item
+
+
+def build_bus2you_city(city_id: str, cfg: dict, force: bool = False):
     t0 = time.time()
-    city_id = "betim"
-    project_id = "58mjg"
-    agency_name = "ECOS / Prefeitura de Betim"
-    portal_url = "https://www.betim.mg.gov.br/horarios-do-transporte-publico"
-    color = "0E7490"
+    project_id = cfg["project_id"]
+    agency_name = cfg["agency_name"]
+    portal_url = cfg["portal_url"]
+    fare_val = float(cfg.get("fare") or 0.0)
+    color = cfg.get("color") or "0E7490"
     print(f"[{city_id}] Buscando lista oficial de linhas (Bus2You {project_id})...")
 
     page_html = _fetch_text(f"https://editor.mobilibus.com/web/bus2you/{project_id}", timeout=20)
@@ -759,7 +819,7 @@ def build_betim(force: bool = False):
         route_entries.append((rid, short.strip(), long_n.strip()))
 
     if not route_entries:
-        raise RuntimeError("Nenhuma linha encontrada na página oficial de Betim (Bus2You).")
+        raise RuntimeError(f"Nenhuma linha encontrada na página oficial de {city_id} (Bus2You {project_id}).")
 
     def fetch_one(entry):
         rid, short, long_n = entry
@@ -782,14 +842,15 @@ def build_betim(force: bool = False):
             try:
                 results.append(fut.result())
             except Exception as exc:
-                print(f"  [betim] falha em linha: {exc}")
+                print(f"  [{city_id}] falha em linha: {exc}")
 
     if not results:
-        raise RuntimeError("Falha ao buscar detalhes de todas as linhas de Betim.")
+        raise RuntimeError(f"Falha ao buscar detalhes de todas as linhas de {city_id}.")
 
     results.sort(key=lambda x: natural_route_sort_key(x[1]))
     tmp_dir = prepare_city_dir(city_id)
     lines_list = []
+    seen_safe_codes = set()
     total_bytes = 0
     total_departures = 0
     dirs_index_list = []
@@ -798,22 +859,47 @@ def build_betim(force: bool = False):
     for rid, short_name, long_name, trips_arr, tt_obj in results:
         if not isinstance(trips_arr, list) or not trips_arr:
             continue
+        safe_code = safe_filename(short_name)
+        if not safe_code or safe_code in seen_safe_codes:
+            # Evita sobrescrever arquivo se houver códigos duplicados
+            alt_short = f"{short_name}-{rid[:4].upper()}"
+            if safe_filename(alt_short) in seen_safe_codes:
+                continue
+            short_name = alt_short
+            safe_code = safe_filename(short_name)
+        seen_safe_codes.add(safe_code)
+
         trip_templates = (tt_obj or {}).get("tripTemplate") or {}
         services = (tt_obj or {}).get("services") or []
 
-        # Mapear departures por tripId e por tripName
+        # Filtra serviços sazonais (férias/natal/etc.) quando houver serviço regular no mesmo tipo de dia
+        svcs_by_day = defaultdict(list)
+        for sv in services:
+            sv_name = str(sv.get("serviceName") or "")
+            svcs_by_day[_bus2you_day_type(sv_name)].append((sv, bool(SEASONAL_SERVICE_RE.search(sv_name))))
+
+        active_services = []
+        for dt in ("util", "sabado", "domingo"):
+            day_list = svcs_by_day.get(dt) or []
+            regular = [sv for sv, is_seas in day_list if not is_seas]
+            chosen = regular if regular else [sv for sv, _ in day_list]
+            for sv in chosen:
+                active_services.append((dt, sv))
+
+        # Mapa auxiliar tripId -> dir
+        trip_dir_map = {}
+        for idx_t, tr in enumerate(trips_arr):
+            tid_m = str(tr.get("tripId") or idx_t)
+            trip_dir_map[tid_m] = int(tr.get("dir") if tr.get("dir") is not None else (0 if idx_t == 0 else 1))
+
+        # Mapear departures por tripId, por tripName e por dir (0 / 1)
         deps_by_trip = defaultdict(lambda: {"util": {}, "sabado": {}, "domingo": {}})
         deps_by_name = defaultdict(lambda: {"util": {}, "sabado": {}, "domingo": {}})
-        for sv in services:
-            sv_name = (sv.get("serviceName") or "").lower()
-            if "sab" in sv_name or "sáb" in sv_name:
-                day_type = "sabado"
-            elif "dom" in sv_name or "fer" in sv_name:
-                day_type = "domingo"
-            else:
-                day_type = "util"
-            for d_obj in (sv.get("directions") or []):
+        deps_by_dir = defaultdict(lambda: {"util": {}, "sabado": {}, "domingo": {}})
+        for day_type, sv in active_services:
+            for d_idx, d_obj in enumerate(sv.get("directions") or []):
                 tname_key = re.sub(r"\s+", " ", (d_obj.get("tripName") or "").strip()).lower()
+                d_fallback = d_idx % 2
                 for dep in (d_obj.get("departures") or []):
                     tstr = str(dep.get("time") or "").strip()
                     if not re.match(r"^\d{2}:\d{2}$", tstr):
@@ -827,6 +913,50 @@ def build_betim(force: bool = False):
                         deps_by_trip[tid][day_type][tstr] = item
                     if tname_key and tstr not in deps_by_name[tname_key][day_type]:
                         deps_by_name[tname_key][day_type][tstr] = item
+                    dir_val = trip_dir_map.get(tid, d_fallback)
+                    if tstr not in deps_by_dir[dir_val][day_type]:
+                        deps_by_dir[dir_val][day_type][tstr] = item
+
+        # Consolidar viagens quando há excesso de sub-variantes (ex.: Sete Lagoas com até 37 trips/linha)
+        if len(trips_arr) > 6:
+            grouped = defaultdict(list)
+            for idx_t, tr in enumerate(trips_arr):
+                d_val = int(tr.get("dir") if tr.get("dir") is not None else (0 if idx_t == 0 else 1))
+                grouped[d_val].append((idx_t, tr))
+            selected_entries = []
+            for d_val in sorted(grouped.keys()):
+                candidates = grouped[d_val]
+                def _trip_score(pair):
+                    idx_t, tr = pair
+                    tid_c = str(tr.get("tripId") or idx_t)
+                    tn_c = re.sub(r"\s+", " ", (tr.get("tripName") or "").strip()).lower()
+                    dep_n = sum(len(deps_by_trip[tid_c][dt]) for dt in ("util", "sabado", "domingo"))
+                    if dep_n == 0:
+                        dep_n = sum(len(deps_by_name[tn_c][dt]) for dt in ("util", "sabado", "domingo"))
+                    return (dep_n, len(tr.get("stops") or []))
+                best_idx, best_tr = max(candidates, key=_trip_score)
+                merged_bucket = {"util": {}, "sabado": {}, "domingo": {}}
+                for c_idx, c_tr in candidates:
+                    c_tid = str(c_tr.get("tripId") or c_idx)
+                    c_tn = re.sub(r"\s+", " ", (c_tr.get("tripName") or "").strip()).lower()
+                    if c_tid in deps_by_trip:
+                        _merge_dep_buckets(merged_bucket, deps_by_trip[c_tid])
+                    elif c_tn in deps_by_name:
+                        _merge_dep_buckets(merged_bucket, deps_by_name[c_tn])
+                if d_val in deps_by_dir:
+                    _merge_dep_buckets(merged_bucket, deps_by_dir[d_val])
+                selected_entries.append((best_idx, best_tr, merged_bucket))
+        else:
+            selected_entries = []
+            for idx_t, tr in enumerate(trips_arr):
+                tid_c = str(tr.get("tripId") or idx_t)
+                tn_c = re.sub(r"\s+", " ", (tr.get("tripName") or long_name).strip()).lower()
+                bucket = deps_by_trip.get(tid_c) or deps_by_name.get(tn_c)
+                if not bucket or sum(len(bucket[dt]) for dt in ("util", "sabado", "domingo")) == 0:
+                    d_val = int(tr.get("dir") if tr.get("dir") is not None else (0 if idx_t == 0 else 1))
+                    if d_val in deps_by_dir:
+                        bucket = deps_by_dir[d_val]
+                selected_entries.append((idx_t, tr, bucket or {"util": {}, "sabado": {}, "domingo": {}}))
 
         # Mapear ruas de tripTemplate por tripId
         streets_by_trip = {}
@@ -839,11 +969,11 @@ def build_betim(force: bool = False):
         schedules = {}
         itineraries = {}
 
-        for idx_t, tr in enumerate(trips_arr):
+        for out_idx, (idx_t, tr, bucket_src) in enumerate(selected_entries):
             tid = str(tr.get("tripId") or idx_t)
             tname = re.sub(r"\s+", " ", (tr.get("tripName") or long_name).strip())
-            dkey = f"betim_{rid}_{tid}"
-            dir_id = int(tr.get("dir") or (0 if idx_t == 0 else 1))
+            dkey = f"{city_id}_{rid}_{tid}"
+            dir_id = int(tr.get("dir") if tr.get("dir") is not None else (0 if out_idx == 0 else 1))
             avg_dur = int(round(float(tr.get("totalTime") or 40)))
             if avg_dur < 5 or avg_dur > 240:
                 avg_dur = 40
@@ -884,7 +1014,7 @@ def build_betim(force: bool = False):
 
             is_rt, ret_seq, ret_name, ret_off = detect_round_trip(stops_out)
             gmaps = build_google_maps_urls(stops_out, shape)
-            mode_label = "Principal" if len(trips_arr) == 1 else f"Sentido {idx_t + 1}"
+            mode_label = "Principal" if len(selected_entries) == 1 else f"Sentido {out_idx + 1}"
 
             dir_obj = {
                 "direction_key": dkey,
@@ -903,7 +1033,6 @@ def build_betim(force: bool = False):
             }
             directions.append(dir_obj)
 
-            bucket_src = deps_by_trip.get(tid) or deps_by_name.get(tname.lower()) or {"util": {}, "sabado": {}, "domingo": {}}
             sched_dir = {}
             for dt in ("util", "sabado", "domingo"):
                 items = []
@@ -976,7 +1105,7 @@ def build_betim(force: bool = False):
                 "long_name": long_name,
                 "agency_name": agency_name,
                 "is_suplementar": 0,
-                "fare": 5.95,
+                "fare": fare_val,
                 "color": color,
                 "sumob_url": portal_url,
             },
@@ -984,17 +1113,17 @@ def build_betim(force: bool = False):
             "schedules": schedules,
             "itineraries": itineraries,
         }
-        total_bytes += write_json(os.path.join(tmp_dir, "lines", f"{safe_filename(short_name)}.json"), line_payload)
+        total_bytes += write_json(os.path.join(tmp_dir, "lines", f"{safe_code}.json"), line_payload)
         lines_list.append({
             "short_name": short_name,
             "long_name": long_name,
             "is_suplementar": 0,
-            "fare": 5.95,
+            "fare": fare_val,
             "color": color,
         })
 
     if not lines_list:
-        raise RuntimeError("Nenhuma linha válida exportada para Betim.")
+        raise RuntimeError(f"Nenhuma linha válida exportada para {city_id}.")
 
     feed_version = datetime.date.today().strftime("%Y%m%d")
     write_json(os.path.join(tmp_dir, "lines.json"), {"count": len(lines_list), "lines": lines_list})
@@ -1026,6 +1155,10 @@ def build_betim(force: bool = False):
         f"({total_bytes / (1024*1024):.2f} MB) | {len(stops_by_id)} paradas "
         f"(stops_index {stops_bytes / 1024:.0f} KB) | {total_departures} horários | v{feed_version}"
     )
+
+
+def build_betim(force: bool = False):
+    build_bus2you_city("betim", BUS2YOU_CITIES["betim"], force=force)
 
 
 def _clean_html_text(fragment: str) -> str:
@@ -1251,13 +1384,583 @@ def build_montesclaros(force: bool = False):
     )
 
 
+def _fetch_text_auto_charset(url: str, data: bytes = None, headers: dict = None, timeout: int = 15) -> str:
+    hdrs = {"User-Agent": UA}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=data, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+    text_utf8 = raw.decode("utf-8", errors="replace")
+    if text_utf8.count("\ufffd") > 2:
+        return raw.decode("latin-1", errors="replace")
+    return text_utf8
+
+
+def _norm_div_code(raw: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9]", "", str(raw or "").upper())
+    m = re.match(r"^0*(\d+)([A-Z]*)$", s)
+    if m:
+        return f"{int(m.group(1)):02d}{m.group(2)}"
+    return s
+
+
+def _expand_tr_cells(tr_html: str):
+    cells = []
+    for m in re.finditer(r"<t[dh]([^>]*)>([\s\S]*?)</t[dh]>", tr_html, re.IGNORECASE):
+        attrs, body = m.group(1), m.group(2)
+        cs = re.search(r'colspan=["\']?(\d+)', attrs, re.IGNORECASE)
+        colspan = int(cs.group(1)) if cs else 1
+        txt = _clean_html_text(body)
+        cells.append((colspan, txt))
+    return cells
+
+
+def _parse_transoeste_schedule_html(table_html: str):
+    """Extrai direções e horários (util, sabado, domingo) de um arquivo linhaXX.html da TransOeste."""
+    rows = re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", table_html, re.IGNORECASE)
+    blocks = []  # list of dicts: {day_type, is_reforco, start_col, col_width, origins: [(sub_off, label)], deps: {0: {}, 1: {}}}
+    active_by_col = {}
+
+    def _detect_day_type(txt: str):
+        u = txt.upper()
+        if "SEGUNDA" in u or "ÚTEIS" in u or "UTEIS" in u or "DIAS UTEIS" in u:
+            return "util"
+        if "SÁBADO" in u or "SABADO" in u:
+            return "sabado"
+        if "DOMINGO" in u or "FERIADO" in u:
+            return "domingo"
+        return None
+
+    def _expand_row_cols(cells):
+        cols = []
+        pos = 0
+        for cs, txt in cells:
+            cols.append((pos, cs, txt))
+            pos += cs
+        return cols
+
+    pending_reforco_cols = set()
+    for tr_html in rows:
+        cells = _expand_tr_cells(tr_html)
+        if not cells:
+            continue
+        expanded = _expand_row_cols(cells)
+
+        # Marca colunas de título "REFORÇO"
+        for pos, cs, txt in expanded:
+            if "REFORÇO" in txt.upper() or "REFORCO" in txt.upper():
+                for c in range(pos, pos + cs):
+                    pending_reforco_cols.add(c)
+            elif re.match(r"^LINHA\b", txt.upper()) and "REFOR" not in txt.upper():
+                for c in range(pos, pos + cs):
+                    pending_reforco_cols.discard(c)
+
+        # Detecta cabeçalhos de dia (SEGUNDA A SEXTA / SÁBADO / DOMINGO E FERIADO)
+        found_days = []
+        for pos, cs, txt in expanded:
+            dt = _detect_day_type(txt)
+            if dt and cs >= 2:
+                found_days.append((pos, cs, dt, txt))
+        if found_days:
+            # Inicia novo conjunto de blocos para essas posições
+            for pos, cs, dt, _ in found_days:
+                for c in list(active_by_col.keys()):
+                    if pos <= c < pos + cs:
+                        active_by_col.pop(c, None)
+                blk = {
+                    "day_type": dt,
+                    "is_reforco": any(c in pending_reforco_cols for c in range(pos, pos + cs)),
+                    "start_col": pos,
+                    "col_width": cs,
+                    "origins": [],
+                    "time_cols": [],
+                    "deps": {},
+                }
+                blocks.append(blk)
+                for c in range(pos, pos + cs):
+                    active_by_col[c] = blk
+            continue
+
+        # Detecta linha de origens (2+ colunas de largura 2 com nome de bairro)
+        has_origin_row = False
+        for pos, cs, txt in expanded:
+            if cs == 2 and pos in active_by_col and txt:
+                blk = active_by_col[pos]
+                if not blk["time_cols"] and "SAÍDA" not in txt.upper() and "SAIDA" not in txt.upper() and not re.search(r"\b\d{2}:\d{2}\b", txt):
+                    if len(blk["origins"]) < 2:
+                        blk["origins"].append((pos, txt))
+                        has_origin_row = True
+        if has_origin_row:
+            continue
+
+        # Detecta linha de cabeçalho "SAÍDA" | "VIA"
+        is_saida_hdr = any(txt.upper() in ("SAÍDA", "SAIDA", "HORÁRIO", "HORARIO") for _, _, txt in expanded)
+        if is_saida_hdr:
+            for pos, cs, txt in expanded:
+                if pos in active_by_col and txt.upper() in ("SAÍDA", "SAIDA", "HORÁRIO", "HORARIO"):
+                    blk = active_by_col[pos]
+                    if pos not in blk["time_cols"]:
+                        blk["time_cols"].append(pos)
+            continue
+
+        # Extrai horários HH:MM das colunas ativas
+        for pos, cs, txt in expanded:
+            if pos not in active_by_col:
+                continue
+            m = re.match(r"^(\d{1,2}:\d{2})$", txt.strip())
+            if not m:
+                continue
+            blk = active_by_col[pos]
+            tstr_raw = m.group(1)
+            hh, mm = [int(x) for x in tstr_raw.split(":")]
+            if hh > 23 or mm > 59:
+                continue
+            tstr = f"{hh:02d}:{mm:02d}"
+            mins = hh * 60 + mm
+            # Determina qual coluna de sentido (0 ou 1)
+            if blk["time_cols"]:
+                if pos in blk["time_cols"]:
+                    dir_slot = blk["time_cols"].index(pos)
+                else:
+                    continue
+            else:
+                rel = pos - blk["start_col"]
+                dir_slot = 0 if rel < max(2, blk["col_width"] // 2) else 1
+            dir_slot = min(dir_slot, 1)
+            # Checa nota "VIA" na próxima célula se houver
+            via_note = ""
+            if blk["is_reforco"]:
+                via_note = "Reforço"
+            blk["deps"].setdefault(dir_slot, {})
+            if tstr not in blk["deps"][dir_slot]:
+                blk["deps"][dir_slot][tstr] = {"time": tstr, "minutes": mins, "duration": 45, "subline": via_note}
+
+    # Consolida por (dir_slot) -> {util, sabado, domingo} e nomes de origem
+    origin_names = {0: "", 1: ""}
+    sched_by_slot = {0: {"util": {}, "sabado": {}, "domingo": {}}, 1: {"util": {}, "sabado": {}, "domingo": {}}}
+    for blk in blocks:
+        if not blk["is_reforco"]:
+            for idx_o, (_, o_name) in enumerate(blk["origins"][:2]):
+                if not origin_names[idx_o] and o_name:
+                    origin_names[idx_o] = o_name
+        dt = blk["day_type"]
+        for slot_idx, dmap in blk["deps"].items():
+            target = sched_by_slot[slot_idx][dt]
+            for tstr, item in dmap.items():
+                if tstr not in target:
+                    target[tstr] = item
+    return origin_names, sched_by_slot
+
+
+def _parse_kml_route(kml_text: str):
+    """Extrai LineStrings (shapes) e Points (paradas) de um KML do Google My Maps."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(kml_text)
+    ns = {"k": "http://www.opengis.net/kml/2.2"}
+    shapes = []
+    stops = []
+    for pm in root.findall(".//k:Placemark", ns):
+        pname = (pm.findtext("k:name", "", ns) or "").strip()
+        ls = pm.find(".//k:LineString/k:coordinates", ns)
+        if ls is not None and ls.text:
+            pts = []
+            for tok in ls.text.strip().split():
+                parts = tok.split(",")
+                if len(parts) >= 2:
+                    try:
+                        lon = float(parts[0])
+                        lat = float(parts[1])
+                        if -25 < lat < -14 and -52 < lon < -39:
+                            pts.append([lat, lon])
+                    except ValueError:
+                        continue
+            if len(pts) >= 2:
+                shapes.append((pname, pts))
+        pt = pm.find(".//k:Point/k:coordinates", ns)
+        if pt is not None and pt.text:
+            parts = pt.text.strip().split(",")
+            if len(parts) >= 2:
+                try:
+                    lon = float(parts[0])
+                    lat = float(parts[1])
+                    if -25 < lat < -14 and -52 < lon < -39:
+                        stops.append((pname or f"Parada {len(stops)+1}", lat, lon))
+                except ValueError:
+                    continue
+    return shapes, stops
+
+
+def _order_stops_along_shape(stops_raw, shape_pts, avg_dur: int = 45):
+    """Ordena paradas projetando cada ponto ao vértice mais próximo do shape."""
+    if not stops_raw:
+        return []
+    if shape_pts and len(shape_pts) >= 2:
+        indexed = []
+        n_sh = len(shape_pts)
+        for sname, lat, lon in stops_raw:
+            best_i = 0
+            best_d2 = float("inf")
+            for i, (slat, slon) in enumerate(shape_pts):
+                d2 = (lat - slat) ** 2 + (lon - slon) ** 2
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best_i = i
+            indexed.append((best_i, sname, lat, lon))
+        indexed.sort(key=lambda x: x[0])
+        out = []
+        for seq_i, (sh_i, sname, lat, lon) in enumerate(indexed, start=1):
+            off = int(round((sh_i / max(1, n_sh - 1)) * avg_dur))
+            out.append({
+                "seq": seq_i,
+                "stop_name": sname,
+                "street_name": clean_street_name(sname),
+                "lat": round(lat, 5),
+                "lon": round(lon, 5),
+                "time_offset_min": max(0, off),
+            })
+        return out
+    out = []
+    n = len(stops_raw)
+    for seq_i, (sname, lat, lon) in enumerate(stops_raw, start=1):
+        off = int(round((seq_i - 1) * avg_dur / max(1, n - 1)))
+        out.append({
+            "seq": seq_i,
+            "stop_name": sname,
+            "street_name": clean_street_name(sname),
+            "lat": round(lat, 5),
+            "lon": round(lon, 5),
+            "time_offset_min": max(0, off),
+        })
+    return out
+
+
+def build_divinopolis(force: bool = False):
+    t0 = time.time()
+    city_id = "divinopolis"
+    agency_name = "SETTRANS / Consórcio TransOeste"
+    portal_url = "http://www.consorciotransoeste.com.br/linhasehorarios.php"
+    color = "4338CA"
+    kml_cache_dir = os.path.join(CACHE_DIR, "divinopolis_kml")
+    os.makedirs(kml_cache_dir, exist_ok=True)
+    print(f"[{city_id}] Buscando lista oficial de linhas (Consórcio TransOeste)...")
+
+    sched_index_html = _fetch_text_auto_charset(portal_url, timeout=20)
+    sched_opts = []
+    seen_vals = set()
+    for val, lbl in re.findall(r'<option[^>]*value=["\']([^"\']+)["\'][^>]*>([^<]+)</option>', sched_index_html, re.IGNORECASE):
+        val = val.strip()
+        lbl = html.unescape(lbl).strip()
+        if not val or val in seen_vals or "escolha" in lbl.lower():
+            continue
+        seen_vals.add(val)
+        if " - " in lbl:
+            code, name = lbl.split(" - ", 1)
+        else:
+            code, name = val, lbl
+        sched_opts.append((val, code.strip(), name.strip()))
+
+    if not sched_opts:
+        raise RuntimeError("Nenhuma linha encontrada em consorciotransoeste.com.br/linhasehorarios.php.")
+
+    # Mapa de itinerários -> ID no dropdown de itinerario.php
+    itin_map = {}
+    try:
+        itin_index_html = _fetch_text_auto_charset("http://www.consorciotransoeste.com.br/itinerario.php", timeout=20)
+        for iv, ilbl in re.findall(r'<option[^>]*value=["\']([^"\']+)["\'][^>]*>([^<]+)</option>', itin_index_html, re.IGNORECASE):
+            ilbl_clean = html.unescape(ilbl).strip()
+            m_code = re.search(r"LINHA\s+([0-9]+[A-Z]?)", ilbl_clean, re.IGNORECASE)
+            if m_code:
+                itin_map[_norm_div_code(m_code.group(1))] = iv.strip()
+    except Exception as exc:
+        print(f"  [{city_id}] aviso ao ler lista de itinerários: {exc}")
+
+    def fetch_one(entry):
+        val, code, name = entry
+        table_html = ""
+        # 1. Tenta caminho direto linha{val}.html
+        try:
+            table_html = _fetch_text_auto_charset(f"http://www.consorciotransoeste.com.br/linha{urllib.parse.quote(val)}.html", timeout=12)
+        except Exception:
+            pass
+        # 2. Fallback: POST no formulário para descobrir <iframe src="...">
+        if not table_html or "<tr" not in table_html.lower():
+            try:
+                post_html = _fetch_text_auto_charset(
+                    portal_url,
+                    data=urllib.parse.urlencode({"linhasel": val, "submit": "ok"}).encode("utf-8"),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    timeout=12,
+                )
+                m_ifr = re.search(r'<iframe[^>]+src=["\']([^"\']*\.html?)["\']', post_html, re.IGNORECASE)
+                if m_ifr:
+                    src = urllib.parse.urljoin(portal_url, m_ifr.group(1))
+                    table_html = _fetch_text_auto_charset(src, timeout=12)
+            except Exception:
+                pass
+
+        origin_names, sched_by_slot = ({0: "", 1: ""}, {0: {"util": {}, "sabado": {}, "domingo": {}}, 1: {"util": {}, "sabado": {}, "domingo": {}}})
+        if table_html and "<tr" in table_html.lower():
+            origin_names, sched_by_slot = _parse_transoeste_schedule_html(table_html)
+
+        # Busca KML de itinerário/paradas se existir
+        shapes, stops_raw = [], []
+        itin_id = itin_map.get(_norm_div_code(code))
+        if itin_id:
+            kml_file = os.path.join(kml_cache_dir, f"{_norm_div_code(code)}.kml")
+            kml_text = ""
+            if not force and os.path.exists(kml_file) and os.path.getsize(kml_file) > 200:
+                try:
+                    with open(kml_file, "r", encoding="utf-8", errors="ignore") as f:
+                        kml_text = f.read()
+                except Exception:
+                    kml_text = ""
+            if not kml_text:
+                try:
+                    ipg = _fetch_text_auto_charset(f"http://www.consorciotransoeste.com.br/itinerario.php?linha={urllib.parse.quote(itin_id)}", timeout=12)
+                    m_mid = re.search(r"maps/d/embed\?mid=([A-Za-z0-9_-]+)", ipg)
+                    if m_mid:
+                        mid = m_mid.group(1)
+                        kml_text = _fetch_text_auto_charset(f"https://www.google.com/maps/d/kml?mid={mid}&forcekml=1", timeout=15)
+                        if "<kml" in kml_text.lower():
+                            with open(kml_file, "w", encoding="utf-8") as f:
+                                f.write(kml_text)
+                except Exception:
+                    kml_text = ""
+            if kml_text and "<kml" in kml_text.lower():
+                try:
+                    shapes, stops_raw = _parse_kml_route(kml_text)
+                except Exception:
+                    shapes, stops_raw = [], []
+        return code, name, origin_names, sched_by_slot, shapes, stops_raw
+
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(fetch_one, e) for e in sched_opts]
+        for fut in concurrent.futures.as_completed(futs):
+            try:
+                results.append(fut.result())
+            except Exception as exc:
+                print(f"  [{city_id}] falha em linha: {exc}")
+
+    results.sort(key=lambda x: natural_route_sort_key(x[0]))
+    tmp_dir = prepare_city_dir(city_id)
+    lines_list = []
+    seen_codes = set()
+    total_bytes = 0
+    total_departures = 0
+    dirs_index_list = []
+    stops_by_coord = {}
+
+    for short_name, long_name, origin_names, sched_by_slot, shapes, stops_raw in results:
+        safe_code = safe_filename(short_name)
+        if not safe_code or safe_code in seen_codes:
+            continue
+        dep_total = sum(
+            len(sched_by_slot[s][dt])
+            for s in (0, 1)
+            for dt in ("util", "sabado", "domingo")
+        )
+        if dep_total == 0:
+            continue
+        seen_codes.add(safe_code)
+
+        # Determina os 2 sentidos (Ida e Volta) a partir dos nomes das origens ou do nome da linha
+        parts = [p.strip() for p in re.split(r"\s*/\s*", long_name) if p.strip()]
+        o0 = origin_names.get(0) or (parts[0] if len(parts) >= 1 else long_name)
+        o1 = origin_names.get(1) or (parts[1] if len(parts) >= 2 else "")
+
+        active_slots = [s for s in (0, 1) if sum(len(sched_by_slot[s][dt]) for dt in ("util", "sabado", "domingo")) > 0]
+        directions = []
+        schedules = {}
+        itineraries = {}
+
+        for out_idx, s in enumerate(active_slots):
+            dkey = f"{city_id}_{safe_code}_{s}"
+            if s == 0:
+                dir_name = f"Saída {o0}" + (f" → {o1}" if o1 else "")
+            else:
+                dir_name = f"Saída {o1 or o0}" + (f" → {o0}" if o1 else "")
+
+            shape_raw = []
+            if shapes:
+                if s < len(shapes):
+                    shape_raw = shapes[s][1]
+                else:
+                    shape_raw = shapes[0][1]
+            shape = cap_shape(shape_raw)
+            avg_dur = 45
+            stops_out = _order_stops_along_shape(stops_raw, shape, avg_dur=avg_dur)
+            streets = []
+            for st in stops_out:
+                sn = st["street_name"]
+                if sn and (not streets or streets[-1].lower() != sn.lower()):
+                    streets.append(sn)
+
+            bounds = None
+            if shape:
+                lats = [p[0] for p in shape]
+                lons = [p[1] for p in shape]
+                bounds = [[min(lats), min(lons)], [max(lats), max(lons)]]
+            elif stops_out:
+                lats = [st["lat"] for st in stops_out]
+                lons = [st["lon"] for st in stops_out]
+                bounds = [[min(lats), min(lons)], [max(lats), max(lons)]]
+
+            is_rt, ret_seq, ret_name, ret_off = detect_round_trip(stops_out) if stops_out else (0, 0, "", 0)
+            gmaps = build_google_maps_urls(stops_out, shape)
+            mode_label = "Principal" if len(active_slots) == 1 else f"Sentido {out_idx + 1}"
+
+            dir_obj = {
+                "direction_key": dkey,
+                "direction_id": s,
+                "direction_name": dir_name,
+                "headsign": dir_name,
+                "subline": "",
+                "service_mode": "paradora",
+                "mode_label": mode_label,
+                "is_round_trip": is_rt,
+                "return_seq": ret_seq,
+                "return_stop_name": ret_name,
+                "return_offset_min": ret_off,
+                "avg_duration_min": avg_dur,
+                "stops_count": len(stops_out),
+            }
+            directions.append(dir_obj)
+
+            sched_dir = {}
+            for dt in ("util", "sabado", "domingo"):
+                items = list(sched_by_slot[s][dt].values())
+                items.sort(key=lambda x: x["minutes"])
+                sched_dir[dt] = items
+                total_departures += len(items)
+            schedules[dkey] = sched_dir
+
+            itineraries[dkey] = {
+                "route_short_name": short_name,
+                "route_long_name": long_name,
+                "direction": {
+                    "direction_key": dkey,
+                    "direction_name": dir_name,
+                    "headsign": dir_name,
+                    "service_mode": "paradora",
+                    "mode_label": mode_label,
+                    "is_round_trip": is_rt,
+                    "return_seq": ret_seq,
+                    "return_stop_name": ret_name,
+                    "return_offset_min": ret_off,
+                    "avg_duration_min": avg_dur,
+                    "stops_count": len(stops_out),
+                },
+                "streets": streets,
+                "stops": stops_out,
+                "shape": shape,
+                "bounds": bounds,
+                "google_maps": gmaps,
+            }
+
+            if stops_out:
+                didx = len(dirs_index_list)
+                dirs_index_list.append([
+                    short_name,
+                    long_name,
+                    dkey,
+                    dir_name,
+                    mode_label,
+                    "paradora",
+                    int(is_rt or 0),
+                    int(ret_seq or 0),
+                    int(ret_off or 0),
+                    color,
+                    0,
+                ])
+                for st_out in stops_out:
+                    sid = f"{st_out['lat']:.5f},{st_out['lon']:.5f}"
+                    entry = stops_by_coord.get(sid)
+                    if entry is None:
+                        entry = [st_out["lat"], st_out["lon"], st_out["stop_name"], []]
+                        stops_by_coord[sid] = entry
+                    entry[3].append([didx, st_out["seq"], st_out["time_offset_min"]])
+
+        line_payload = {
+            "route": {
+                "short_name": short_name,
+                "long_name": long_name,
+                "agency_name": agency_name,
+                "is_suplementar": 0,
+                "fare": 0.0,
+                "color": color,
+                "sumob_url": portal_url,
+            },
+            "directions": directions,
+            "schedules": schedules,
+            "itineraries": itineraries,
+        }
+        total_bytes += write_json(os.path.join(tmp_dir, "lines", f"{safe_code}.json"), line_payload)
+        lines_list.append({
+            "short_name": short_name,
+            "long_name": long_name,
+            "is_suplementar": 0,
+            "fare": 0.0,
+            "color": color,
+        })
+
+    if not lines_list:
+        raise RuntimeError("Nenhuma linha válida extraída para Divinópolis.")
+
+    feed_version = datetime.date.today().strftime("%Y%m%d")
+    write_json(os.path.join(tmp_dir, "lines.json"), {"count": len(lines_list), "lines": lines_list})
+    stops_bytes = write_json(
+        os.path.join(tmp_dir, "stops_index.json"),
+        {"d": dirs_index_list, "s": list(stops_by_coord.values())},
+    )
+    write_json(
+        os.path.join(tmp_dir, "status.json"),
+        {
+            "ready": True,
+            "static_mode": True,
+            "city_id": city_id,
+            "syncing": False,
+            "meta": {
+                "feed_version": feed_version,
+                "routes_count": len(lines_list),
+                "departures_count": total_departures,
+                "stops_count": len(stops_by_coord),
+                "agency_name": agency_name,
+            },
+        },
+    )
+    export_city_explore(city_id, tmp_dir)
+    export_city_news(city_id, tmp_dir)
+    commit_city_dir(city_id, tmp_dir)
+    print(
+        f"[{city_id}] OK em {time.time() - t0:.1f}s: {len(lines_list)} linhas "
+        f"({total_bytes / (1024*1024):.2f} MB) | {len(stops_by_coord)} paradas "
+        f"(stops_index {stops_bytes / 1024:.0f} KB) | {total_departures} horários | v{feed_version}"
+    )
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Sincroniza e exporta cidades mineiras (Meu Busão v2.1).")
-    parser.add_argument("--city", help="Executar apenas uma cidade/região (contagem, juizdefora, betim, montesclaros, rmbh).")
-    parser.add_argument("--force", action="store_true", help="Ignorar cache local de ZIPs GTFS.")
+    parser = argparse.ArgumentParser(description="Sincroniza e exporta cidades mineiras (Meu Busão v2.3).")
+    parser.add_argument(
+        "--city",
+        help="Executar apenas uma cidade/região (contagem, juizdefora, betim, montesclaros, uberaba, governadorvaladares, divinopolis, setelagoas, ipatinga, rmbh).",
+    )
+    parser.add_argument("--force", action="store_true", help="Ignorar cache local de ZIPs GTFS/KML.")
     args = parser.parse_args()
 
-    all_cities = ["contagem", "juizdefora", "betim", "montesclaros", "rmbh"]
+    all_cities = [
+        "contagem",
+        "juizdefora",
+        "betim",
+        "montesclaros",
+        "uberaba",
+        "governadorvaladares",
+        "divinopolis",
+        "setelagoas",
+        "ipatinga",
+        "rmbh",
+    ]
     targets = [args.city.strip().lower()] if args.city else all_cities
     os.makedirs(DIST_CITIES_DIR, exist_ok=True)
 
@@ -1266,8 +1969,10 @@ def main():
         try:
             if cid in GTFS_CITIES:
                 build_gtfs_city(cid, GTFS_CITIES[cid], force=args.force)
-            elif cid == "betim":
-                build_betim(force=args.force)
+            elif cid in BUS2YOU_CITIES:
+                build_bus2you_city(cid, BUS2YOU_CITIES[cid], force=args.force)
+            elif cid == "divinopolis":
+                build_divinopolis(force=args.force)
             elif cid == "montesclaros":
                 build_montesclaros(force=args.force)
             else:

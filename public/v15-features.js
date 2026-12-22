@@ -844,6 +844,11 @@
     juizdefora: { name: "Juiz de Fora", viewbox: "-43.48,-21.64,-43.24,-21.86" },
     betim: { name: "Betim", viewbox: "-44.32,-19.86,-44.07,-20.07" },
     montesclaros: { name: "Montes Claros", viewbox: "-43.96,-16.64,-43.76,-16.82" },
+    uberaba: { name: "Uberaba", viewbox: "-48.06,-19.65,-47.82,-19.84" },
+    governadorvaladares: { name: "Governador Valadares", viewbox: "-42.06,-18.76,-41.84,-18.95" },
+    divinopolis: { name: "Divinópolis", viewbox: "-45.00,-20.04,-44.78,-20.24" },
+    setelagoas: { name: "Sete Lagoas", viewbox: "-44.36,-19.37,-44.14,-19.56" },
+    ipatinga: { name: "Ipatinga", viewbox: "-42.66,-19.37,-42.42,-19.57" },
   };
 
   async function geocodeAddressBH(query, cityId = "bh") {

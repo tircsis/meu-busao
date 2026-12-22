@@ -781,6 +781,201 @@ MG_CITY_NEWS_META = {
             },
         ],
     },
+    "uberaba": {
+        "source_name": "SETR / Prefeitura de Uberaba",
+        "source_url": "https://www.uberaba.mg.gov.br/portal/noticias",
+        "fallback": [
+            {
+                "id": "ura-horarios-oficial",
+                "title": "Transporte coletivo de Uberaba — Horários e itinerários oficiais",
+                "summary": "Consulte informações sobre linhas urbanas, terminais BRT Vetor e avisos operacionais da Prefeitura de Uberaba.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Pref. de Uberaba",
+                "source": "SETR / Uberaba",
+                "url": "https://www.uberaba.mg.gov.br/portal/conteudo,25484",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "ura-noticias",
+                "title": "Central de Notícias da Prefeitura de Uberaba — Mobilidade e trânsito",
+                "summary": "Acompanhe comunicados sobre desvios, obras viárias e ampliações de horário na rede de ônibus.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. de Uberaba",
+                "source": "SETR / Uberaba",
+                "url": "https://www.uberaba.mg.gov.br/portal/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "ura-ouvidoria",
+                "title": "Ouvidoria de Uberaba — Canal oficial para sugestões e reclamações",
+                "summary": "Registre ocorrências sobre horários, frota e atendimento do transporte coletivo municipal.",
+                "published_at": "2026-12-18T08:00:00-03:00",
+                "published_label": "Ouvidoria Uberaba",
+                "source": "SETR / Uberaba",
+                "url": "https://www.uberaba.mg.gov.br/portal/conteudo,51447",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "governadorvaladares": {
+        "source_name": "SMOSU / Prefeitura de Gov. Valadares",
+        "source_url": "https://www.valadares.mg.gov.br/noticias",
+        "fallback": [
+            {
+                "id": "gv-mobi-linhas",
+                "title": "Mobi GV — Consulta oficial de linhas e horários de Governador Valadares",
+                "summary": "Acompanhe quadros horários e itinerários atualizados das linhas municipais de Governador Valadares.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Mobi GV",
+                "source": "SMOSU / Mobi GV",
+                "url": "https://mobigv.com.br/linhas-e-horarios/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "gv-noticias",
+                "title": "Portal de Notícias — Prefeitura de Governador Valadares",
+                "summary": "Confira avisos oficiais sobre interdições, alterações viárias e mobilidade urbana na cidade.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. de GV",
+                "source": "SMOSU / Gov. Valadares",
+                "url": "https://www.valadares.mg.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "gv-ouvidoria",
+                "title": "Ouvidoria Municipal de Governador Valadares",
+                "summary": "Envie elogios, reclamações ou sugestões sobre o transporte coletivo diretamente ao órgão municipal.",
+                "published_at": "2026-12-18T08:00:00-03:00",
+                "published_label": "Ouvidoria GV",
+                "source": "SMOSU / Gov. Valadares",
+                "url": "https://www.valadares.mg.gov.br/ouvidoria",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "divinopolis": {
+        "source_name": "SETTRANS / Prefeitura de Divinópolis",
+        "source_url": "https://www.divinopolis.mg.gov.br/portal/noticias",
+        "fallback": [
+            {
+                "id": "div-transoeste-linhas",
+                "title": "Consórcio TransOeste — Linhas, horários e itinerários de Divinópolis",
+                "summary": "Confira tabelas oficiais de dias úteis, sábados e domingos/feriados e mapas de rotas de Divinópolis.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "TransOeste / SETTRANS",
+                "source": "SETTRANS / TransOeste",
+                "url": "http://www.consorciotransoeste.com.br/linhasehorarios.php",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "div-noticias",
+                "title": "Portal de Notícias — Prefeitura de Divinópolis (Trânsito e Transporte)",
+                "summary": "Fique informado sobre mudanças de itinerários, obras e avisos da SETTRANS.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. de Divinópolis",
+                "source": "SETTRANS / Divinópolis",
+                "url": "https://www.divinopolis.mg.gov.br/portal/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "div-ouvidoria",
+                "title": "Ouvidoria de Divinópolis — Atendimento ao passageiro (SETTRANS)",
+                "summary": "Registre sugestões ou reclamações pelo portal da Ouvidoria Municipal ou telefone (37) 3229-6600.",
+                "published_at": "2026-12-18T08:00:00-03:00",
+                "published_label": "Ouvidoria Divinópolis",
+                "source": "SETTRANS / Divinópolis",
+                "url": "https://www.divinopolis.mg.gov.br/portal/servicos/156/ouvidoria---ogd/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "setelagoas": {
+        "source_name": "SELTRANS / Prefeitura de Sete Lagoas",
+        "source_url": "https://www.setelagoas.mg.gov.br/noticias",
+        "fallback": [
+            {
+                "id": "sl-horarios-oficial",
+                "title": "Transporte coletivo de Sete Lagoas — Linhas e horários urbanos",
+                "summary": "Consulte informações sobre a rede urbana operada em Sete Lagoas e comunicados oficiais.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Pref. de Sete Lagoas",
+                "source": "SELTRANS / Sete Lagoas",
+                "url": "https://www.setelagoas.mg.gov.br/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "sl-noticias",
+                "title": "Notícias da Prefeitura de Sete Lagoas — Mobilidade e trânsito",
+                "summary": "Acompanhe avisos sobre alterações viárias, eventos e operação de ônibus na cidade.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. de Sete Lagoas",
+                "source": "SELTRANS / Sete Lagoas",
+                "url": "https://www.setelagoas.mg.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "sl-ouvidoria",
+                "title": "Ouvidoria Geral de Sete Lagoas — Canal do cidadão",
+                "summary": "Registre reclamações ou sugestões sobre o transporte coletivo municipal diretamente na Ouvidoria.",
+                "published_at": "2026-12-18T08:00:00-03:00",
+                "published_label": "Ouvidoria SL",
+                "source": "SELTRANS / Sete Lagoas",
+                "url": "https://www.setelagoas.mg.gov.br/ouvidoria",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "ipatinga": {
+        "source_name": "SESUMA / Prefeitura de Ipatinga",
+        "source_url": "https://www.ipatinga.mg.gov.br/noticias",
+        "fallback": [
+            {
+                "id": "ipa-saritur-urbano",
+                "title": "Saritur / Autotrans — Horários e atendimento urbano em Ipatinga",
+                "summary": "Consulte informações oficiais das linhas urbanas, integração tarifária e cartão Buse.",
+                "published_at": "2026-12-20T08:00:00-03:00",
+                "published_label": "Saritur / Ipatinga",
+                "source": "SESUMA / Saritur",
+                "url": "https://www.saritur.com.br/urbano/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "ipa-noticias",
+                "title": "Portal de Notícias — Prefeitura de Ipatinga (Mobilidade e trânsito)",
+                "summary": "Acompanhe comunicados oficiais sobre obras, desvios e alterações no transporte coletivo.",
+                "published_at": "2026-12-19T08:00:00-03:00",
+                "published_label": "Pref. de Ipatinga",
+                "source": "SESUMA / Ipatinga",
+                "url": "https://www.ipatinga.mg.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "ipa-ouvidoria",
+                "title": "Ouvidoria Municipal de Ipatinga — Canal do usuário",
+                "summary": "Envie reclamações ou sugestões sobre horários e serviços de ônibus diretamente à Prefeitura.",
+                "published_at": "2026-12-18T08:00:00-03:00",
+                "published_label": "Ouvidoria Ipatinga",
+                "source": "SESUMA / Ipatinga",
+                "url": "https://www.ipatinga.mg.gov.br/ouvidoria",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
 }
 
 
@@ -878,6 +1073,66 @@ def fetch_official_news(city_id: str = "bh"):
         elif city_key == "montesclaros":
             items = scrape_moc_portal_news(timeout=8)
             live = bool(items)
+        elif city_key == "uberaba":
+            items = scrape_google_news_rss(
+                query="site:uberaba.mg.gov.br (onibus OR transporte OR transito OR BRT OR vetor OR mobilidade OR interdicao)",
+                source_label="SETR / Pref. Uberaba",
+                id_prefix="ura",
+                required_keywords=("onibus", "transporte", "transito", "brt", "vetor", "mobilidade", "interdi", "desvio", "linha", "tarifa"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura Municipal de Uberaba", " - Prefeitura de Uberaba"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "governadorvaladares":
+            items = scrape_google_news_rss(
+                query="site:valadares.mg.gov.br (onibus OR transporte OR transito OR mobilidade OR interdicao OR tarifa)",
+                source_label="SMOSU / Pref. Gov. Valadares",
+                id_prefix="gv",
+                required_keywords=("onibus", "transporte", "transito", "mobilidade", "interdi", "desvio", "linha", "tarifa", "smosu"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura Municipal de Governador Valadares", " - Prefeitura de Governador Valadares"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "divinopolis":
+            items = scrape_google_news_rss(
+                query="site:divinopolis.mg.gov.br (onibus OR transporte OR transito OR SETTRANS OR mobilidade OR interdicao)",
+                source_label="SETTRANS / Pref. Divinópolis",
+                id_prefix="div",
+                required_keywords=("onibus", "transporte", "transito", "settrans", "mobilidade", "interdi", "desvio", "linha", "tarifa"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Divinópolis", " - Prefeitura Municipal de Divinópolis"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "setelagoas":
+            items = scrape_google_news_rss(
+                query="site:setelagoas.mg.gov.br (onibus OR transporte OR transito OR SELTRANS OR mobilidade OR interdicao)",
+                source_label="SELTRANS / Pref. Sete Lagoas",
+                id_prefix="sl",
+                required_keywords=("onibus", "transporte", "transito", "seltrans", "mobilidade", "interdi", "desvio", "linha", "tarifa", "turi"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura Municipal de Sete Lagoas", " - Prefeitura de Sete Lagoas"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "ipatinga":
+            items = scrape_google_news_rss(
+                query="site:ipatinga.mg.gov.br (onibus OR transporte OR transito OR mobilidade OR interdicao OR saritur)",
+                source_label="SESUMA / Pref. Ipatinga",
+                id_prefix="ipa",
+                required_keywords=("onibus", "transporte", "transito", "mobilidade", "interdi", "desvio", "linha", "tarifa", "saritur", "autotrans"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura Municipal de Ipatinga", " - Prefeitura de Ipatinga"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
     except Exception:
         items = []
         live = False
@@ -898,7 +1153,10 @@ def fetch_official_news(city_id: str = "bh"):
 
 
 if __name__ == "__main__":
-    for cid in ("bh", "rmbh", "contagem", "juizdefora", "betim", "montesclaros"):
+    for cid in (
+        "bh", "rmbh", "contagem", "juizdefora", "betim", "montesclaros",
+        "uberaba", "governadorvaladares", "divinopolis", "setelagoas", "ipatinga",
+    ):
         out = fetch_official_news(cid)
         top = out["items"][0]["title"][:75] if out["items"] else "(vazio)"
-        print(f"[news:{cid:12s}] live={str(out['live']):5s} items={len(out['items']):2d} urgent={out['urgent_count']} | {top}")
+        print(f"[news:{cid:19s}] live={str(out['live']):5s} items={len(out['items']):2d} urgent={out['urgent_count']} | {top}")
