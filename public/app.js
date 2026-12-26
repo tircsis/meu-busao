@@ -177,6 +177,7 @@
       stops: [],
     },
     activeTrip: loadJSON(STORAGE_ACTIVE_TRIP, null),
+    isFirstVisitCityPending: false,
   };
 
   function loadCityScopedUserState(cityId) {
@@ -5126,11 +5127,34 @@
     const params = new URLSearchParams(window.location.search);
     if (!saved) {
       if (state.favorites.length === 0 && state.startupLines.length === 0 && !params.get("linha")) {
+        state.isFirstVisitCityPending = true;
         openCityModal();
       } else {
         v2.saveCityId("bh");
       }
     }
+  }
+
+  function maybeLaunchFirstVisitOnboarding(force = false) {
+    const ob = window.MEUBUSAO_ONBOARDING;
+    if (!ob || typeof ob.open !== "function") return;
+    if (!force && (!state.isFirstVisitCityPending || ob.hasCompleted())) return;
+    state.isFirstVisitCityPending = false;
+    const city = getActiveCityObj();
+    const firstLine = (state.allLines && state.allLines[0]) || null;
+    const sampleCode =
+      state.cityId === "bh"
+        ? "5102"
+        : (firstLine && firstLine.short_name) || "101";
+    const sampleName =
+      state.cityId === "bh"
+        ? "UFMG / Santo Antônio"
+        : (firstLine && firstLine.long_name) || `Linha principal — ${city.name || "Centro"}`;
+    ob.open({
+      cityName: (city && city.name) || "Belo Horizonte",
+      sampleCode,
+      sampleName,
+    });
   }
 
   function openCityModal() {
@@ -5210,7 +5234,7 @@
     loadCityScopedUserState(cityObj.id);
     updateAlarmHeaderBadge();
     applyActiveCityUI();
-    closeCityModal();
+    closeCityModal(true);
     if (state.leafletMap) {
       try { state.leafletMap.remove(); } catch {}
       state.leafletMap = null;
@@ -5222,13 +5246,17 @@
     }
     await Promise.all([fetchStatus(), fetchAllLines()]);
     loadAndRenderNews(false).catch(() => null);
+    maybeLaunchFirstVisitOnboarding(false);
   }
 
-  function closeCityModal() {
+  function closeCityModal(fromSwitch = false) {
     if (window.MEUBUSAO_V2 && !window.MEUBUSAO_V2.getSavedCityId()) {
       window.MEUBUSAO_V2.saveCityId(state.cityId || "bh");
     }
     if (el.cityModal) el.cityModal.classList.add("hidden");
+    if (!fromSwitch) {
+      maybeLaunchFirstVisitOnboarding(false);
+    }
   }
 
   /* ---- Notícias Oficiais em Tempo Real ---- */
@@ -5951,6 +5979,25 @@
       closeSettingsModal();
       window.MEUBUSAO_HELP.open(trigger.dataset.openHelp || "search");
     });
+
+    // Tour Interativo de Boas-Vindas (Novos Usuários + Replay nas Configurações)
+    if (window.MEUBUSAO_ONBOARDING && typeof window.MEUBUSAO_ONBOARDING.init === "function") {
+      window.MEUBUSAO_ONBOARDING.init({
+        onFinish: () => {
+          if (el.searchInput) el.searchInput.focus();
+        },
+        onOpenHelp: () => {
+          if (window.MEUBUSAO_HELP) window.MEUBUSAO_HELP.open("search");
+        },
+      });
+    }
+    const btnReplayOnboarding = $("btn-replay-onboarding");
+    if (btnReplayOnboarding) {
+      btnReplayOnboarding.addEventListener("click", () => {
+        closeSettingsModal();
+        maybeLaunchFirstVisitOnboarding(true);
+      });
+    }
 
     // Resize: mantém split-view e Leaflet sempre ajustados ao cruzar 1024px
     let resizeTimer = null;
@@ -6767,6 +6814,14 @@
       openLine(initialLine, false);
     } else if (state.startupLines && state.startupLines.length > 0) {
       openLine(state.startupLines[0], false);
+    }
+
+    // Permite testar o tour interativo isoladamente via ?tour=1 sem colidir com o modal de cidade ou avaliação
+    if (params.get("tour") === "1") {
+      if (el.cityModal) el.cityModal.classList.add("hidden");
+      state.isFirstVisitCityPending = false;
+      maybeLaunchFirstVisitOnboarding(true);
+      return;
     }
 
     // Convite suave para avaliação na Google Play (respeita trava definitiva de rated/declined)
