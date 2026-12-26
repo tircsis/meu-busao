@@ -311,6 +311,7 @@
     interactiveLayerControls: $("interactive-layer-controls"),
     btnLiveBusGps: $("btn-live-bus-gps"),
     liveBusStatus: $("live-bus-status"),
+    mlegMyStopWrap: $("mleg-mystop-wrap"),
     mlegLiveWrap: $("mleg-live-wrap"),
     btnLayerToggle: $("btn-layer-toggle"),
     btnFitRoute: $("btn-fit-route"),
@@ -1953,6 +1954,7 @@
     renderLineHeader();
     if (state.activeTab === "schedule") renderSchedulePanel(false);
     else if (state.activeTab === "itinerary") renderItineraryPanel();
+    if (state.activeTab === "map" || isDesktopSplit()) renderMapPanel();
   }
 
   function renderMyStopEtaCard(slots, dirObj, bh) {
@@ -2033,7 +2035,7 @@
         if (el.btnLiveBusGps) el.btnLiveBusGps.classList.add("active");
         if (el.mlegLiveWrap) el.mlegLiveWrap.classList.remove("hidden");
         setActiveTab("map");
-        renderMapPanel({ lat: myStop.lat, lon: myStop.lon, name: `Meu Ponto: ${myStop.stop_name}` });
+        renderMapPanel({ lat: myStop.lat, lon: myStop.lon, name: myStop.stop_name, isMyStop: true });
       });
     }
     const btnChange = $("btn-mystop-change");
@@ -2522,6 +2524,17 @@
 
     if (!isInteractive) return;
 
+    // Atualiza visibilidade do item "Meu Ponto" na legenda do mapa
+    const activeMyStop = getActiveMyStop();
+    const hasMyStopCoords = Boolean(
+      activeMyStop &&
+      Number.isFinite(Number(activeMyStop.lat)) &&
+      Number.isFinite(Number(activeMyStop.lon))
+    );
+    if (el.mlegMyStopWrap) {
+      el.mlegMyStopWrap.classList.toggle("hidden", !hasMyStopCoords);
+    }
+
     // Se houver Google Maps API Key configurada, tenta usar o Google Maps JS SDK nativo
     if (state.googleMapsApiKey && !state.googleMapsFailed) {
       const ok = await ensureGoogleMapsSDK(state.googleMapsApiKey);
@@ -2533,6 +2546,52 @@
 
     // Padrão (sem precisar de chave): Leaflet interativo com polilinha oficial da SUMOB/BHTrans
     renderLeafletRoute(data, focusPoint);
+  }
+
+  function isStopMatchingMyStop(st, myStop) {
+    if (!st || !myStop) return false;
+    if (Number.isFinite(Number(myStop.seq)) && Number(st.seq) === Number(myStop.seq)) {
+      return true;
+    }
+    const sLat = Number(st.lat);
+    const sLon = Number(st.lon);
+    const mLat = Number(myStop.lat);
+    const mLon = Number(myStop.lon);
+    if (
+      Number.isFinite(sLat) &&
+      Number.isFinite(sLon) &&
+      Number.isFinite(mLat) &&
+      Number.isFinite(mLon) &&
+      Math.abs(sLat - mLat) < 0.00025 &&
+      Math.abs(sLon - mLon) < 0.00025
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function buildMyStopPopupHtml(stopName, streetName, seq, offsetMin, lat, lon) {
+    const cleanName = String(stopName || "Parada selecionada").trim();
+    const cleanStreet = String(streetName || "").trim();
+    const showExtraStreet =
+      cleanStreet &&
+      cleanStreet.toLowerCase() !== cleanName.toLowerCase() &&
+      !cleanName.toLowerCase().includes(cleanStreet.toLowerCase());
+    const metaParts = [];
+    if (Number.isFinite(Number(seq)) && Number(seq) > 0) metaParts.push(`Parada #${Number(seq)}`);
+    if (Number.isFinite(Number(offsetMin))) metaParts.push(`+${Number(offsetMin)} min da partida`);
+    const metaLine = metaParts.length
+      ? `<span style="color:var(--text-secondary);">${metaParts.join(" • ")}</span><br/>`
+      : "";
+    return `
+      <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.4;">
+        <div style="color:var(--brand-amber);font-weight:800;font-size:11.5px;letter-spacing:0.02em;margin-bottom:2px;">📍 Meu Ponto</div>
+        <strong style="color:var(--text-primary);">${escapeHtml(cleanName)}</strong><br/>
+        ${showExtraStreet ? `<span style="color:var(--text-secondary);">${escapeHtml(cleanStreet)}</span><br/>` : ""}
+        ${metaLine}
+        <a href="https://www.google.com/maps/search/?api=1&query=${Number(lat)},${Number(lon)}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;display:inline-block;margin-top:3px;">Abrir no Google Maps ↗</a>
+      </div>
+    `;
   }
 
   function ensureGoogleMapsSDK(apiKey) {
@@ -2601,32 +2660,76 @@
     state.googleOverlays.push(poly);
 
     const infoWindow = new gm.InfoWindow();
+    const myStop = getActiveMyStop();
+    let myStopMatched = false;
     const stops = data.stops || [];
     stops.forEach((st, idx) => {
       const isFirst = idx === 0;
       const isLast = idx === stops.length - 1;
+      const isMine = isStopMatchingMyStop(st, myStop);
+      if (isMine) myStopMatched = true;
       const marker = new gm.Marker({
         position: { lat: st.lat, lng: st.lon },
         map: state.googleMap,
-        title: st.stop_name,
-        label: isFirst ? "A" : isLast ? "B" : undefined,
-        icon: isFirst || isLast
-          ? undefined
-          : {
+        title: isMine ? `Meu Ponto: ${st.stop_name}` : st.stop_name,
+        label: isMine ? "★" : isFirst ? "A" : isLast ? "B" : undefined,
+        zIndex: isMine ? 700 : undefined,
+        icon: isMine
+          ? {
               path: gm.SymbolPath.CIRCLE,
-              scale: 4.5,
-              fillColor: "#FFFFFF",
+              scale: 11,
+              fillColor: "#E87722",
               fillOpacity: 1,
-              strokeColor: "#0B3D60",
-              strokeWeight: 2,
-            },
+              strokeColor: "#FFFFFF",
+              strokeWeight: 2.5,
+            }
+          : isFirst || isLast
+            ? undefined
+            : {
+                path: gm.SymbolPath.CIRCLE,
+                scale: 4.5,
+                fillColor: "#FFFFFF",
+                fillOpacity: 1,
+                strokeColor: "#0B3D60",
+                strokeWeight: 2,
+              },
       });
       marker.addListener("click", () => {
-        infoWindow.setContent(`<strong>${escapeHtml(st.stop_name)}</strong><br/>Parada #${st.seq} • +${st.time_offset_min} min`);
+        const html = isMine
+          ? buildMyStopPopupHtml(st.stop_name, st.street_name, st.seq, st.time_offset_min, st.lat, st.lon)
+          : `<strong>${escapeHtml(st.stop_name)}</strong><br/>Parada #${st.seq} • +${st.time_offset_min} min<br/><a href="https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lon}" target="_blank" rel="noopener noreferrer" style="color:#0F5C91;font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>`;
+        infoWindow.setContent(html);
         infoWindow.open(state.googleMap, marker);
       });
       state.googleOverlays.push(marker);
     });
+
+    if (myStop && !myStopMatched && Number.isFinite(Number(myStop.lat)) && Number.isFinite(Number(myStop.lon))) {
+      const mLat = Number(myStop.lat);
+      const mLon = Number(myStop.lon);
+      const myMarker = new gm.Marker({
+        position: { lat: mLat, lng: mLon },
+        map: state.googleMap,
+        title: `Meu Ponto: ${myStop.stop_name || ""}`,
+        label: "★",
+        zIndex: 700,
+        icon: {
+          path: gm.SymbolPath.CIRCLE,
+          scale: 11,
+          fillColor: "#E87722",
+          fillOpacity: 1,
+          strokeColor: "#FFFFFF",
+          strokeWeight: 2.5,
+        },
+      });
+      myMarker.addListener("click", () => {
+        infoWindow.setContent(
+          buildMyStopPopupHtml(myStop.stop_name, myStop.street_name, myStop.seq, myStop.time_offset_min, mLat, mLon)
+        );
+        infoWindow.open(state.googleMap, myMarker);
+      });
+      state.googleOverlays.push(myMarker);
+    }
 
     if (focusPoint) {
       state.googleMap.setCenter({ lat: focusPoint.lat, lng: focusPoint.lon });
@@ -2706,17 +2809,30 @@
       }
     }
 
+    const myStop = getActiveMyStop();
+    const myStopIcon = L.divIcon({
+      className: "",
+      html: `<div class="bus-pin my-stop" title="Meu Ponto">★</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+    });
+    let myStopMatched = false;
+
     const stops = data.stops || [];
     stops.forEach((st, idx) => {
       const isFirst = idx === 0;
       const isLast = idx === stops.length - 1;
-      const popupHtml = `
-        <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.35;">
-          <strong>${escapeHtml(st.stop_name)}</strong><br/>
-          <span style="color:#4B5D70;">Parada #${st.seq} • +${st.time_offset_min} min da partida</span><br/>
-          <a href="https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lon}" target="_blank" rel="noopener noreferrer" style="color:#1A73E8;font-weight:700;text-decoration:none;">Ver ponto no Google Maps ↗</a>
-        </div>
-      `;
+      const isMine = isStopMatchingMyStop(st, myStop);
+      if (isMine) myStopMatched = true;
+      const popupHtml = isMine
+        ? buildMyStopPopupHtml(st.stop_name, st.street_name, st.seq, st.time_offset_min, st.lat, st.lon)
+        : `
+          <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.35;">
+            <strong>${escapeHtml(st.stop_name)}</strong><br/>
+            <span style="color:var(--text-secondary);">Parada #${st.seq} • +${st.time_offset_min} min da partida</span><br/>
+            <a href="https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lon}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>
+          </div>
+        `;
 
       if (isFirst || isLast) {
         const icon = L.divIcon({
@@ -2726,6 +2842,15 @@
           iconAnchor: [13, 13],
         });
         L.marker([st.lat, st.lon], { icon }).bindPopup(popupHtml).addTo(group);
+        if (isMine) {
+          L.marker([st.lat, st.lon], { icon: myStopIcon, zIndexOffset: 700 })
+            .bindPopup(popupHtml)
+            .addTo(group);
+        }
+      } else if (isMine) {
+        L.marker([st.lat, st.lon], { icon: myStopIcon, zIndexOffset: 700 })
+          .bindPopup(popupHtml)
+          .addTo(group);
       } else {
         L.circleMarker([st.lat, st.lon], {
           radius: 4.5,
@@ -2739,16 +2864,32 @@
       }
     });
 
+    if (
+      myStop &&
+      !myStopMatched &&
+      Number.isFinite(Number(myStop.lat)) &&
+      Number.isFinite(Number(myStop.lon))
+    ) {
+      const mLat = Number(myStop.lat);
+      const mLon = Number(myStop.lon);
+      L.marker([mLat, mLon], { icon: myStopIcon, zIndexOffset: 700 })
+        .bindPopup(
+          buildMyStopPopupHtml(
+            myStop.stop_name,
+            myStop.street_name,
+            myStop.seq,
+            myStop.time_offset_min,
+            mLat,
+            mLon
+          )
+        )
+        .addTo(group);
+    }
+
     if (focusPoint) {
       setTimeout(() => {
         state.leafletMap.invalidateSize();
         state.leafletMap.setView([focusPoint.lat, focusPoint.lon], 16, { animate: true });
-        L.popup()
-          .setLatLng([focusPoint.lat, focusPoint.lon])
-          .setContent(
-            `<div style="font-family:var(--font-sans);font-size:12.5px;"><strong>${escapeHtml(focusPoint.name || "Parada selecionada")}</strong><br/><a href="https://www.google.com/maps/search/?api=1&query=${focusPoint.lat},${focusPoint.lon}" target="_blank" rel="noopener noreferrer" style="color:#1A73E8;font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a></div>`
-          )
-          .openOn(state.leafletMap);
       }, 90);
     } else {
       setTimeout(() => state.leafletMap.invalidateSize(), 60);
@@ -3622,9 +3763,11 @@
       const lat = parseFloat(btn.dataset.lat);
       const lon = parseFloat(btn.dataset.lon);
       const name = btn.dataset.stopName || "";
+      const seq = btn.dataset.seq ? Number(btn.dataset.seq) : null;
+      const isMyStop = isStopMatchingMyStop({ seq, lat, lon }, getActiveMyStop());
       state.mapMode = "interactive";
       setActiveTab("map");
-      renderMapPanel({ lat, lon, name });
+      renderMapPanel({ lat, lon, name, isMyStop });
     });
 
     // Atalho "Marque seu ponto no Itinerário"

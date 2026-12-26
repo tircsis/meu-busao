@@ -140,8 +140,11 @@
       return `
         <div class="ob-phone-mock ob-anim-in">
           <div class="ob-startup-bar ${tourState.pinnedDone ? "is-visible ob-pop-in" : ""}">
-            <span>📌 Início:</span>
-            <span class="ob-pin-chip">${code}</span>
+            ${
+              tourState.pinnedDone
+                ? `<span>📌 Início:</span><span class="ob-pin-chip">${code}</span>`
+                : `<span>📌 Início: nenhuma linha fixada</span>`
+            }
           </div>
           <div class="ob-line-head-mock">
             <div class="ob-line-id">
