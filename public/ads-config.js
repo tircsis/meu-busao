@@ -9,8 +9,8 @@ window.MEUBUSAO_WEB_ADS = {
   adsenseClient: "ca-pub-9195249549051056",
   // Ativa verificação do site e Anúncios Automáticos (Auto Ads) assim que o domínio meubusao.app for aprovado
   enableAutoAds: true,
-  // Opcional: preencha com o ID do bloco Display/Banner criado no Google AdSense para ativar o banner fixo no rodapé web
-  adsenseBannerSlot: "",
+  // Bloco Display/Banner fixo no rodapé web (Google AdSense)
+  adsenseBannerSlot: "9505622092",
   // Opcional: ID de bloco futuro para barra lateral desktop
   adsenseSidebarSlot: "",
 };

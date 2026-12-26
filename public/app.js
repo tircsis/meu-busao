@@ -4267,6 +4267,31 @@
     ins.setAttribute("data-ad-slot", slot);
     slotBox.appendChild(ins);
 
+    const setFooterVisible = (visible) => {
+      footerWrap.classList.toggle("hidden", !visible);
+      document.body.classList.toggle("has-web-ad", visible);
+    };
+
+    const syncAdStatus = () => {
+      const status = ins.getAttribute("data-ad-status");
+      if (status === "filled") {
+        setFooterVisible(true);
+      } else if (status === "unfilled") {
+        setFooterVisible(false);
+      }
+    };
+
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver(syncAdStatus);
+      observer.observe(ins, { attributes: true, attributeFilter: ["data-ad-status"] });
+    }
+
+    setTimeout(() => {
+      if (ins.getAttribute("data-ad-status") !== "filled") {
+        setFooterVisible(false);
+      }
+    }, 5000);
+
     try {
       (window.adsbygoogle = window.adsbygoogle || []).push({});
     } catch {
