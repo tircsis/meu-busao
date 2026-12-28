@@ -34,6 +34,7 @@ jobs:
           python3 sync_gtfs.py --force
           python3 export_static.py
           python3 sync_cities_mg.py --force || echo "Aviso: falha parcial ao sincronizar cidades MG"
+          python3 sync_cities_capitals.py --force || echo "Aviso: falha parcial ao sincronizar capitais"
 
       - name: Preparar artefato para GitHub Pages
         uses: actions/upload-pages-artifact@v3

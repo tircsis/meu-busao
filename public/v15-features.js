@@ -838,17 +838,20 @@
    * 3. Fallback direto Nominatim OSM
    */
   const CITY_FALLBACK_GEO = {
-    bh: { name: "Belo Horizonte", viewbox: "-44.30,-19.55,-43.75,-20.15" },
-    rmbh: { name: "Região Metropolitana de Belo Horizonte", viewbox: "-44.45,-19.45,-43.65,-20.20" },
-    contagem: { name: "Contagem", viewbox: "-44.18,-19.80,-43.96,-20.02" },
-    juizdefora: { name: "Juiz de Fora", viewbox: "-43.48,-21.64,-43.24,-21.86" },
-    betim: { name: "Betim", viewbox: "-44.32,-19.86,-44.07,-20.07" },
-    montesclaros: { name: "Montes Claros", viewbox: "-43.96,-16.64,-43.76,-16.82" },
-    uberaba: { name: "Uberaba", viewbox: "-48.06,-19.65,-47.82,-19.84" },
-    governadorvaladares: { name: "Governador Valadares", viewbox: "-42.06,-18.76,-41.84,-18.95" },
-    divinopolis: { name: "Divinópolis", viewbox: "-45.00,-20.04,-44.78,-20.24" },
-    setelagoas: { name: "Sete Lagoas", viewbox: "-44.36,-19.37,-44.14,-19.56" },
-    ipatinga: { name: "Ipatinga", viewbox: "-42.66,-19.37,-42.42,-19.57" },
+    bh: { name: "Belo Horizonte", state: "MG", viewbox: "-44.30,-19.55,-43.75,-20.15" },
+    rmbh: { name: "Região Metropolitana de Belo Horizonte", state: "MG", viewbox: "-44.45,-19.45,-43.65,-20.20" },
+    contagem: { name: "Contagem", state: "MG", viewbox: "-44.18,-19.80,-43.96,-20.02" },
+    juizdefora: { name: "Juiz de Fora", state: "MG", viewbox: "-43.48,-21.64,-43.24,-21.86" },
+    betim: { name: "Betim", state: "MG", viewbox: "-44.32,-19.86,-44.07,-20.07" },
+    montesclaros: { name: "Montes Claros", state: "MG", viewbox: "-43.96,-16.64,-43.76,-16.82" },
+    uberaba: { name: "Uberaba", state: "MG", viewbox: "-48.06,-19.65,-47.82,-19.84" },
+    governadorvaladares: { name: "Governador Valadares", state: "MG", viewbox: "-42.06,-18.76,-41.84,-18.95" },
+    divinopolis: { name: "Divinópolis", state: "MG", viewbox: "-45.00,-20.04,-44.78,-20.24" },
+    setelagoas: { name: "Sete Lagoas", state: "MG", viewbox: "-44.36,-19.37,-44.14,-19.56" },
+    ipatinga: { name: "Ipatinga", state: "MG", viewbox: "-42.66,-19.37,-42.42,-19.57" },
+    poa: { name: "Porto Alegre", state: "RS", viewbox: "-51.32,-29.93,-51.05,-30.26" },
+    cwb: { name: "Curitiba", state: "PR", viewbox: "-49.40,-25.33,-49.17,-25.64" },
+    rj: { name: "Rio de Janeiro", state: "RJ", viewbox: "-43.80,-22.74,-43.09,-23.09" },
   };
 
   async function geocodeAddressBH(query, cityId = "bh") {
@@ -894,7 +897,7 @@
     try {
       const url =
         `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
-        `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(q + ", " + geo.name + ", MG")}`;
+        `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(q + ", " + geo.name + ", " + (geo.state || "MG"))}`;
       const res = await fetchWithTimeout(url, 4500);
       if (!res.ok) return [];
       const arr = await res.json();

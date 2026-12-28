@@ -415,6 +415,8 @@ def scrape_google_news_rss(
                 dt_brt = dt.astimezone(BRT_TZ)
                 if dt_brt.year < min_year:
                     continue
+                if (datetime.datetime.now(BRT_TZ) - dt_brt).days > 365:
+                    continue
                 pub_iso = dt_brt.isoformat()
                 pub_label = dt_brt.strftime("%d/%m/%Y • %H:%M")
             except Exception:
@@ -976,6 +978,123 @@ MG_CITY_NEWS_META = {
             },
         ],
     },
+    "poa": {
+        "source_name": "EPTC / Prefeitura de Porto Alegre",
+        "source_url": "https://prefeitura.poa.br/eptc/noticias",
+        "fallback": [
+            {
+                "id": "poa-eptc-linhas-oficiais",
+                "title": "Acompanhe horários e alterações das linhas municipais pela EPTC",
+                "summary": "Quadros de horários, itinerários e paradas de Porto Alegre sincronizados a partir do GTFS oficial da EPTC.",
+                "published_at": "2026-12-20T09:00:00-03:00",
+                "published_label": "EPTC",
+                "source": "EPTC / Porto Alegre",
+                "url": "https://prefeitura.poa.br/eptc",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "poa-eptc-noticias",
+                "title": "Comunicados de trânsito e desvios em Porto Alegre",
+                "summary": "Confira bloqueios temporários, desvios de linhas e operações especiais no portal oficial da EPTC.",
+                "published_at": "2026-12-19T09:00:00-03:00",
+                "published_label": "Pref. Porto Alegre",
+                "source": "EPTC / Pref. Porto Alegre",
+                "url": "https://prefeitura.poa.br/eptc/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "poa-eptc-156",
+                "title": "Atendimento e sugestões ao transporte pelo 156 Porto Alegre",
+                "summary": "Para elogios, solicitações ou reclamações sobre ônibus, utilize o canal oficial 156 da Prefeitura.",
+                "published_at": "2026-12-18T09:00:00-03:00",
+                "published_label": "156 POA",
+                "source": "Pref. Porto Alegre",
+                "url": "https://156web.procempa.com.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "cwb": {
+        "source_name": "URBS / Prefeitura de Curitiba",
+        "source_url": "https://www.curitiba.pr.gov.br/noticias",
+        "fallback": [
+            {
+                "id": "cwb-urbs-linhas-oficiais",
+                "title": "Quadros de horários e itinerários oficiais da URBS em Curitiba",
+                "summary": "Linhas Expresso, Ligeirinho, Interbairros, Troncal, Alimentador e Convencional atualizadas diariamente via dados abertos URBS.",
+                "published_at": "2026-12-20T09:00:00-03:00",
+                "published_label": "URBS",
+                "source": "URBS / Curitiba",
+                "url": "https://www.urbs.curitiba.pr.gov.br/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "cwb-urbs-noticias",
+                "title": "Notícias e desvios do transporte coletivo de Curitiba",
+                "summary": "Acompanhe alterações em terminais, estações-tubo e vias no portal oficial da Prefeitura de Curitiba.",
+                "published_at": "2026-12-19T09:00:00-03:00",
+                "published_label": "Pref. Curitiba",
+                "source": "URBS / Pref. Curitiba",
+                "url": "https://www.curitiba.pr.gov.br/noticias",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "cwb-urbs-156",
+                "title": "Central 156 para dúvidas e sugestões sobre ônibus em Curitiba",
+                "summary": "Canal oficial de ouvidoria e atendimento da Prefeitura de Curitiba e da URBS.",
+                "published_at": "2026-12-18T09:00:00-03:00",
+                "published_label": "Central 156",
+                "source": "Pref. Curitiba",
+                "url": "https://central156.curitiba.pr.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "rj": {
+        "source_name": "SMTR / Prefeitura do Rio",
+        "source_url": "https://prefeitura.rio/noticias/",
+        "fallback": [
+            {
+                "id": "rj-smtr-linhas-oficiais",
+                "title": "Horários, itinerários e GPS oficial do Rio (SMTR / Data.Rio)",
+                "summary": "Linhas municipais e BRT sincronizadas a partir do GTFS oficial da SMTR, com GPS em tempo real para BRT e Sistema RIO.",
+                "published_at": "2026-12-20T09:00:00-03:00",
+                "published_label": "SMTR / Rio",
+                "source": "SMTR / Data.Rio",
+                "url": "https://transportes.prefeitura.rio/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "rj-cor-desvios",
+                "title": "Avisos de interdições e desvios no Rio de Janeiro (COR / Prefeitura)",
+                "summary": "Acompanhe alterações viárias, eventos e operações especiais divulgados pela Prefeitura do Rio.",
+                "published_at": "2026-12-19T09:00:00-03:00",
+                "published_label": "Pref. do Rio",
+                "source": "SMTR / Pref. do Rio",
+                "url": "https://prefeitura.rio/noticias/",
+                "urgent": False,
+                "category": "Trânsito & Desvios",
+            },
+            {
+                "id": "rj-1746-ouvidoria",
+                "title": "Registre ocorrências e sugestões pela Central 1746 do Rio",
+                "summary": "Canal oficial da Prefeitura do Rio de Janeiro para atendimento sobre ônibus municipais e BRT.",
+                "published_at": "2026-12-18T09:00:00-03:00",
+                "published_label": "Central 1746",
+                "source": "Pref. do Rio",
+                "url": "https://www.1746.rio/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
 }
 
 
@@ -1133,6 +1252,42 @@ def fetch_official_news(city_id: str = "bh"):
                 timeout=8,
             )
             live = bool(items)
+        elif city_key == "poa":
+            items = scrape_google_news_rss(
+                query="site:prefeitura.poa.br (eptc OR onibus OR transporte OR transito OR mobilidade OR linha)",
+                source_label="EPTC / Pref. Porto Alegre",
+                id_prefix="poa",
+                required_keywords=("eptc", "onibus", "transporte", "transito", "mobilidade", "linha", "tarifa", "desvio", "bloqueio", "terminal"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Porto Alegre", " - EPTC"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "cwb":
+            items = scrape_google_news_rss(
+                query="(site:curitiba.pr.gov.br OR site:urbs.curitiba.pr.gov.br) (urbs OR onibus OR transporte OR transito OR linha OR biarticulado OR terminal)",
+                source_label="URBS / Pref. Curitiba",
+                id_prefix="cwb",
+                required_keywords=("urbs", "onibus", "transporte", "transito", "linha", "biarticulado", "terminal", "tarifa", "desvio", "interdi", "tubo"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Curitiba", " - URBS"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "rj":
+            items = scrape_google_news_rss(
+                query="(site:prefeitura.rio OR site:cor.rio OR site:transportes.prefeitura.rio) (onibus OR brt OR smtr OR transporte OR transito OR interdicao OR desvio)",
+                source_label="SMTR / Pref. do Rio",
+                id_prefix="rj",
+                required_keywords=("onibus", "brt", "smtr", "transporte", "transito", "interdi", "desvio", "linha", "tarifa", "vlt", "mobilidade"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura da Cidade do Rio de Janeiro - prefeitura.rio", " - Prefeitura do Rio", " - prefeitura.rio"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
     except Exception:
         items = []
         live = False
@@ -1156,6 +1311,7 @@ if __name__ == "__main__":
     for cid in (
         "bh", "rmbh", "contagem", "juizdefora", "betim", "montesclaros",
         "uberaba", "governadorvaladares", "divinopolis", "setelagoas", "ipatinga",
+        "poa", "cwb", "rj",
     ):
         out = fetch_official_news(cid)
         top = out["items"][0]["title"][:75] if out["items"] else "(vazio)"

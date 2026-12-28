@@ -2941,12 +2941,13 @@
 
   async function fetchLiveVehiclesForLine(code, isSup, forceFresh = false) {
     const clean = String(code || "").trim().toUpperCase();
+    const cid = String(state.cityId || "bh").toLowerCase();
     const sup = isSup ? "1" : "0";
     if (!clean) return { available: false, vehicles: [], reason: "Linha inválida." };
 
-    const reqKey = `${clean}:${sup}`;
+    const reqKey = `${cid}:${clean}:${sup}`;
     const cached = state.liveVehiclesCache;
-    if (!forceFresh && cached && cached.code === clean && cached.sup === sup && Date.now() - cached.ts < 20000) {
+    if (!forceFresh && cached && cached.city === cid && cached.code === clean && cached.sup === sup && Date.now() - cached.ts < 20000) {
       return cached.data;
     }
 
@@ -2966,7 +2967,7 @@
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
           const edgeRes = await fetch(
-            `${cloudBase}/v2/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
+            `${cloudBase}/v2/realtime?city=${encodeURIComponent(cid)}&linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
             { signal: ctrl ? ctrl.signal : undefined }
           );
           if (timer) clearTimeout(timer);
@@ -2981,8 +2982,8 @@
         }
       }
 
-      // 2. Fallback: proxy nativo Android WebView ou servidor local Python
-      if (!data) {
+      // 2. Fallback (apenas BH): proxy nativo Android WebView ou servidor local Python
+      if (!data && cid === "bh") {
         try {
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
@@ -2999,12 +3000,13 @@
         }
       }
 
+      const agency = (getActiveCityObj() && getActiveCityObj().agency) || "PBH";
       const result = data || {
         available: false,
         vehicles: [],
-        reason: "GPS ao vivo da PBH temporariamente indisponível nesta rede.",
+        reason: `GPS ao vivo (${agency}) temporariamente indisponível nesta rede.`,
       };
-      state.liveVehiclesCache = { code: clean, sup, ts: Date.now(), data: result };
+      state.liveVehiclesCache = { city: cid, code: clean, sup, ts: Date.now(), data: result };
       return result;
     })();
 

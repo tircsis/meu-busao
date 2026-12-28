@@ -245,6 +245,23 @@ def download_with_cache(city_id: str, url: str, force: bool = False, max_age_sec
         raise
 
 
+def _prettify_headsign(raw_hs: str) -> str:
+    s = re.sub(r"\s+", " ", (raw_hs or "").strip())
+    mapping = {
+        "bairrocentro": "Bairro → Centro",
+        "centrobairro": "Centro → Bairro",
+        "bairrobairro": "Circular / Bairro",
+        "centrocentro": "Circular / Centro",
+        "nortesul": "Norte → Sul",
+        "sulnorte": "Sul → Norte",
+        "lestooeste": "Leste → Oeste",
+        "lesteoeste": "Leste → Oeste",
+        "oesteleste": "Oeste → Leste",
+    }
+    key = re.sub(r"[^a-z]", "", s.lower())
+    return mapping.get(key, s)
+
+
 def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
     t0 = time.time()
     print(f"[{city_id}] Baixando/lendo GTFS oficial...")
@@ -255,6 +272,7 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
     default_color = cfg.get("default_color", "0F4C81")
     default_fare = float(cfg.get("fare", 0.0) or 0.0)
     is_metro = bool(cfg.get("is_metropolitano"))
+    use_clean_cittati = bool(cfg.get("clean_cittati", True))
     shape_tolerance = float(cfg.get("shape_tolerance", 0.00018))
     shape_max_pts = int(cfg.get("shape_max_pts", 240))
 
@@ -353,12 +371,12 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                     lon = float(row.get("stop_lon") or "")
                 except ValueError:
                     continue
-                clean_nm = clean_cittati_stop_name(row.get("stop_name") or "", city_label)
+                raw_sn = row.get("stop_name") or ""
+                clean_nm = clean_cittati_stop_name(raw_sn, city_label) if use_clean_cittati else re.sub(r"\s+", " ", raw_sn.strip())
                 stops_map[sid] = (clean_nm, lat, lon)
 
         # trips.txt -> map trip_id to (route_id, dir_key, dir_id, headsign, shape_id, day_types)
         trips = {}
-        dir_groups = defaultdict(list)  # route_id -> dict-like
         dir_meta = {}  # dir_key -> info
         route_dir_keys = defaultdict(set)
 
@@ -372,10 +390,11 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                     continue
                 dtypes = service_days.get(sid)
                 if not dtypes:
-                    # Inferência defensiva para feeds Cittati (sufixo _U_, _S_, _D_)
-                    if "_S_" in sid:
+                    # Inferência defensiva para feeds Cittati/SMTR (sufixo _U_, _S_, _D_, U_, S_, D_)
+                    sid_up = sid.upper()
+                    if "_S_" in sid_up or sid_up.startswith("S_"):
                         dtypes = {"sabado"}
-                    elif "_D_" in sid:
+                    elif "_D_" in sid_up or sid_up.startswith("D_"):
                         dtypes = {"domingo"}
                     else:
                         dtypes = {"util"}
@@ -386,7 +405,7 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                 except ValueError:
                     dir_id = 0
                 shape_id = (row.get("shape_id") or "").strip()
-                headsign = re.sub(r"\s+", " ", (row.get("trip_headsign") or routes[rid]["long_name"]).strip())
+                headsign = _prettify_headsign(row.get("trip_headsign") or routes[rid]["long_name"])
                 hs_norm = re.sub(r"[^A-Z0-9]+", "", headsign.upper())[:18] or f"D{dir_id}"
                 dkey = f"{rid}_d{dir_id}_{shape_id or hs_norm}"
                 trips[tid] = (rid, dkey, tuple(sorted(dtypes)))
@@ -401,6 +420,26 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                         "trip_count": 0,
                     }
                 dir_meta[dkey]["trip_count"] += 1
+
+        # frequencies.txt (obrigatório p/ feeds como SMTR / Rio de Janeiro)
+        freq_by_trip = defaultdict(list)
+        if "frequencies.txt" in names:
+            with z.open("frequencies.txt") as f:
+                rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+                for row in rdr:
+                    tid = (row.get("trip_id") or "").strip()
+                    if tid not in trips:
+                        continue
+                    s_m = parse_hms_to_minutes((row.get("start_time") or "").strip())
+                    e_m = parse_hms_to_minutes((row.get("end_time") or "").strip())
+                    try:
+                        hw_sec = int(float((row.get("headway_secs") or "0").strip()))
+                    except ValueError:
+                        continue
+                    if s_m is None or e_m is None or hw_sec <= 0 or e_m <= s_m:
+                        continue
+                    hw_min = max(2, int(round(hw_sec / 60.0)))
+                    freq_by_trip[tid].append((s_m, e_m, hw_min))
 
         # Pass 1 sobre stop_times.txt: primeiro/último horário e contagem de paradas por trip_id
         trip_stats = {}  # tid -> [min_seq, first_min, max_seq, last_min, count]
@@ -449,16 +488,40 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
             if cur_rep is None or scount > cur_rep[1]:
                 rep_trip_by_dir[dkey] = (tid, scount)
 
-            hhmm = format_minutes_hhmm(first_m)
-            for dt in dtypes:
-                bucket = departures_by_dir[dkey][dt]
-                if hhmm not in bucket:
-                    bucket[hhmm] = {
-                        "time": hhmm,
-                        "minutes": first_m % 1440,
-                        "duration": dur,
-                        "subline": "",
-                    }
+            freqs = freq_by_trip.get(tid)
+            if freqs:
+                expanded = 0
+                for s_m, e_m, hw_min in freqs:
+                    t_cur = s_m
+                    guard = 0
+                    while t_cur < e_m and guard < 400:
+                        guard += 1
+                        hhmm = format_minutes_hhmm(t_cur)
+                        m_norm = t_cur % 1440
+                        for dt in dtypes:
+                            bucket = departures_by_dir[dkey][dt]
+                            if hhmm not in bucket:
+                                bucket[hhmm] = {
+                                    "time": hhmm,
+                                    "minutes": m_norm,
+                                    "duration": dur,
+                                    "subline": "",
+                                }
+                        t_cur += hw_min
+                        expanded += 1
+                if expanded > 0:
+                    dir_meta[dkey]["trip_count"] += max(0, expanded - 1)
+            else:
+                hhmm = format_minutes_hhmm(first_m)
+                for dt in dtypes:
+                    bucket = departures_by_dir[dkey][dt]
+                    if hhmm not in bucket:
+                        bucket[hhmm] = {
+                            "time": hhmm,
+                            "minutes": first_m % 1440,
+                            "duration": dur,
+                            "subline": "",
+                        }
 
         rep_trip_ids = {tid: dkey for dkey, (tid, _) in rep_trip_by_dir.items()}
         rep_rows_by_dir = defaultdict(list)
@@ -505,22 +568,44 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
             coords = [[p[1], p[2]] for p in pts]
             shapes_simplified[shid] = cap_shape(coords, tolerance=shape_tolerance, max_pts=shape_max_pts)
 
-    # Ordenar rotas e exportar JSONs
-    sorted_routes = sorted(routes.values(), key=lambda r: natural_route_sort_key(r["short_name"]))
+    # Agrupa rotas por safe_filename(short_name) para evitar sobrescrever ou duplicar cartões (ex.: RJ)
+    grouped_routes = {}  # safe_code -> [route_dict, ...]
+    for r in routes.values():
+        sc = safe_filename(r["short_name"])
+        if not sc:
+            continue
+        grouped_routes.setdefault(sc, []).append(r)
+
+    merged_entries = []
+    for sc, rlist in grouped_routes.items():
+        all_dkeys = []
+        seen_dk = set()
+        best_r = rlist[0]
+        best_cnt = -1
+        for r in rlist:
+            r_dks = [dk for dk in route_dir_keys[r["route_id"]] if dk in rep_trip_by_dir]
+            r_cnt = sum(dir_meta[dk]["trip_count"] for dk in r_dks)
+            if r_cnt > best_cnt:
+                best_cnt = r_cnt
+                best_r = r
+            for dk in r_dks:
+                if dk not in seen_dk:
+                    seen_dk.add(dk)
+                    all_dkeys.append(dk)
+        if all_dkeys:
+            merged_entries.append((best_r, all_dkeys))
+
+    merged_entries.sort(key=lambda item: natural_route_sort_key(item[0]["short_name"]))
     lines_list = []
     total_bytes = 0
     total_departures = 0
     dirs_index_list = []
     stops_by_id = {}
 
-    for r in sorted_routes:
-        rid = r["route_id"]
+    for r, dkeys in merged_entries:
         short_name = r["short_name"]
-        dkeys = [dk for dk in route_dir_keys[rid] if dk in rep_trip_by_dir]
-        if not dkeys:
-            continue
 
-        # Mantém até 6 direções/sublinhas mais relevantes por linha para evitar redundância de variantes Cittati
+        # Mantém até 6 direções/sublinhas mais relevantes por linha para evitar redundância de variantes
         dkeys.sort(key=lambda dk: (dir_meta[dk]["direction_id"], -dir_meta[dk]["trip_count"]))
         selected_dkeys = []
         per_dir_count = defaultdict(int)

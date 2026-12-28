@@ -609,6 +609,9 @@ const WORKER_NEWS_SOURCES = {
   divinopolis: { name: "SETTRANS / Prefeitura de Divinópolis", url: "https://www.divinopolis.mg.gov.br/portal/noticias", mirror: "https://meubusao.app/data/cities/divinopolis/news_divinopolis.json" },
   setelagoas: { name: "SELTRANS / Prefeitura de Sete Lagoas", url: "https://www.setelagoas.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/setelagoas/news_setelagoas.json" },
   ipatinga: { name: "SESUMA / Prefeitura de Ipatinga", url: "https://www.ipatinga.mg.gov.br/noticias", mirror: "https://meubusao.app/data/cities/ipatinga/news_ipatinga.json" },
+  poa: { name: "EPTC / Prefeitura de Porto Alegre", url: "https://prefeitura.poa.br/eptc/noticias", mirror: "https://meubusao.app/data/cities/poa/news_poa.json" },
+  cwb: { name: "URBS / Prefeitura de Curitiba", url: "https://www.curitiba.pr.gov.br/noticias", mirror: "https://meubusao.app/data/cities/cwb/news_cwb.json" },
+  rj: { name: "SMTR / Prefeitura do Rio", url: "https://prefeitura.rio/noticias/", mirror: "https://meubusao.app/data/cities/rj/news_rj.json" },
 };
 
 async function handleGetOfficialNews(url, ctx) {
@@ -780,6 +783,30 @@ async function handleGetOfficialNews(url, ctx) {
         "ipa",
         /(ônibus|onibus|transporte|trânsito|transito|mobilidade|interdi|desvio|linha|tarifa|saritur|autotrans)/i,
         [" - Prefeitura Municipal de Ipatinga", " - Prefeitura de Ipatinga"]
+      );
+    } else if (cityId === "poa") {
+      items = await fetchGoogleRssNews(
+        "site:prefeitura.poa.br (eptc OR onibus OR transporte OR transito OR mobilidade OR linha)",
+        "EPTC / Pref. Porto Alegre",
+        "poa",
+        /(eptc|ônibus|onibus|transporte|trânsito|transito|mobilidade|linha|tarifa|desvio|bloqueio|terminal)/i,
+        [" - Prefeitura de Porto Alegre", " - EPTC"]
+      );
+    } else if (cityId === "cwb") {
+      items = await fetchGoogleRssNews(
+        "(site:curitiba.pr.gov.br OR site:urbs.curitiba.pr.gov.br) (urbs OR onibus OR transporte OR transito OR linha OR biarticulado OR terminal)",
+        "URBS / Pref. Curitiba",
+        "cwb",
+        /(urbs|ônibus|onibus|transporte|trânsito|transito|linha|biarticulado|terminal|tarifa|desvio|interdi|tubo)/i,
+        [" - Prefeitura de Curitiba", " - URBS"]
+      );
+    } else if (cityId === "rj") {
+      items = await fetchGoogleRssNews(
+        "(site:prefeitura.rio OR site:cor.rio OR site:transportes.prefeitura.rio) (onibus OR brt OR smtr OR transporte OR transito OR interdicao OR desvio)",
+        "SMTR / Pref. do Rio",
+        "rj",
+        /(ônibus|onibus|brt|smtr|transporte|trânsito|transito|interdi|desvio|linha|tarifa|vlt|mobilidade)/i,
+        [" - Prefeitura da Cidade do Rio de Janeiro - prefeitura.rio", " - Prefeitura do Rio", " - prefeitura.rio"]
       );
     }
 
@@ -1055,6 +1082,193 @@ async function handlePbhRealtimeProxy(url, ctx) {
   }
 }
 
+function normalizeRjLineCode(raw) {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+async function handleRjRealtimeProxy(url, ctx) {
+  const shortName = cleanCode(url.searchParams.get("linha"), 16);
+  if (!shortName) {
+    return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
+  }
+
+  const normTarget = normalizeRjLineCode(shortName);
+  const strippedTarget = /^\d+$/.test(normTarget) ? String(parseInt(normTarget, 10)) : normTarget;
+  const rtMemKey = `rt_rj_v1:${normTarget}`;
+  const memHit = memCacheGet(rtMemKey);
+  if (memHit) {
+    return jsonResp(memHit, 200, {
+      "Cache-Control": "public, max-age=20, s-maxage=20",
+      "X-Edge-Cache": "HIT",
+    });
+  }
+
+  const cache = caches.default;
+  const lineCacheKey = makeEdgeCacheKey(
+    url.origin,
+    `/v2/realtime?city=rj&v=1&linha=${encodeURIComponent(normTarget)}`
+  );
+  try {
+    const cached = await cache.match(lineCacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const [brtRes, srioRes] = await Promise.allSettled([
+      fetchCachedJson(
+        url.origin,
+        "/__internal/rj_brt_v1",
+        "https://dados.mobilidade.rio/gps/brt",
+        20,
+        6500,
+        ctx
+      ),
+      fetchCachedJson(
+        url.origin,
+        "/__internal/rj_srio_v1",
+        "https://dados.mobilidade.rio/sistema-rio/maxtrack/gps",
+        20,
+        6500,
+        ctx
+      ),
+    ]);
+
+    const nowMs = Date.now();
+    const maxAgeMs = 10 * 60 * 1000;
+    const byVehicle = new Map();
+
+    // 1. Feed BRT (SMTR / MOBI-Rio)
+    if (brtRes.status === "fulfilled" && brtRes.value) {
+      const brtList = Array.isArray(brtRes.value.veiculos)
+        ? brtRes.value.veiculos
+        : Array.isArray(brtRes.value)
+          ? brtRes.value
+          : [];
+      for (const item of brtList) {
+        const lineNorm = normalizeRjLineCode(item.linha);
+        const lineStripped = /^\d+$/.test(lineNorm) ? String(parseInt(lineNorm, 10)) : lineNorm;
+        if (lineNorm !== normTarget && lineStripped !== strippedTarget) continue;
+
+        const lat = Number(item.latitude);
+        const lon = Number(item.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        if (lat < -23.15 || lat > -22.70 || lon < -43.85 || lon > -43.05) continue;
+
+        const tsMs = Number(item.dataHora);
+        if (!Number.isFinite(tsMs) || nowMs - tsMs > maxAgeMs || tsMs > nowMs + 120000) continue;
+
+        const id = String(item.codigo || item.placa || "").trim();
+        const key = `brt:${id || `${lat.toFixed(5)},${lon.toFixed(5)}`}`;
+        const prev = byVehicle.get(key);
+        if (!prev || tsMs >= prev._ts) {
+          const d = new Date(tsMs - 3 * 3600000);
+          const hr =
+            String(d.getUTCFullYear()) +
+            String(d.getUTCMonth() + 1).padStart(2, "0") +
+            String(d.getUTCDate()).padStart(2, "0") +
+            String(d.getUTCHours()).padStart(2, "0") +
+            String(d.getUTCMinutes()).padStart(2, "0") +
+            String(d.getUTCSeconds()).padStart(2, "0");
+          const sent = String(item.sentido || "").toLowerCase();
+          byVehicle.set(key, {
+            id,
+            lat,
+            lon,
+            speed: Number(item.velocidade || 0),
+            direction: sent === "volta" ? "2" : sent === "ida" ? "1" : "",
+            hr,
+            _ts: tsMs,
+          });
+        }
+      }
+    }
+
+    // 2. Feed Sistema RIO (SMTR / Maxtrack)
+    if (srioRes.status === "fulfilled" && Array.isArray(srioRes.value)) {
+      for (const item of srioRes.value) {
+        if (String(item.qualidade_sinal || "").toUpperCase() === "SEM_SINAL") continue;
+        const rawSvc = item.servico || item.route_id || "";
+        const lineNorm = normalizeRjLineCode(rawSvc);
+        const lineStripped = /^\d+$/.test(lineNorm) ? String(parseInt(lineNorm, 10)) : lineNorm;
+        if (!lineNorm || (lineNorm !== normTarget && lineStripped !== strippedTarget)) continue;
+
+        const lat = Number(item.latitude);
+        const lon = Number(item.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        if (lat < -23.15 || lat > -22.70 || lon < -43.85 || lon > -43.05) continue;
+
+        const tsMs = Date.parse(item.datetime || "");
+        if (!Number.isFinite(tsMs) || nowMs - tsMs > maxAgeMs || tsMs > nowMs + 120000) continue;
+
+        const id = String(item.id_veiculo || "").trim();
+        const key = `srio:${id || `${lat.toFixed(5)},${lon.toFixed(5)}`}`;
+        const prev = byVehicle.get(key);
+        if (!prev || tsMs >= prev._ts) {
+          const d = new Date(tsMs - 3 * 3600000);
+          const hr =
+            String(d.getUTCFullYear()) +
+            String(d.getUTCMonth() + 1).padStart(2, "0") +
+            String(d.getUTCDate()).padStart(2, "0") +
+            String(d.getUTCHours()).padStart(2, "0") +
+            String(d.getUTCMinutes()).padStart(2, "0") +
+            String(d.getUTCSeconds()).padStart(2, "0");
+          const sent = String(item.sentido || "").toLowerCase();
+          byVehicle.set(key, {
+            id,
+            lat,
+            lon,
+            speed: Number(item.velocidade || 0),
+            direction: sent === "volta" ? "2" : sent === "ida" ? "1" : "",
+            hr,
+            _ts: tsMs,
+          });
+        }
+      }
+    }
+
+    const vehicles = Array.from(byVehicle.values()).map(({ _ts, ...v }) => v);
+    const payload = {
+      available: true,
+      source: "SMTR / Data.Rio Tempo Real (BRT + Sistema RIO • Cache 20s)",
+      vehicles,
+    };
+    memCacheSet(rtMemKey, payload, 20);
+
+    const resp = jsonResp(payload, 200, {
+      "Cache-Control": "public, max-age=20, s-maxage=20",
+      "X-Edge-Cache": "MISS",
+    });
+    try {
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(cache.put(lineCacheKey, resp.clone()));
+      }
+    } catch {
+      // ignore
+    }
+    return resp;
+  } catch {
+    return jsonResp(
+      {
+        available: false,
+        source: "SMTR / Data.Rio Tempo Real",
+        vehicles: [],
+        reason: "Sinal GPS da SMTR/Data.Rio temporariamente indisponível na borda.",
+      },
+      200,
+      { "Cache-Control": "public, max-age=10, s-maxage=10" }
+    );
+  }
+}
+
 /* ============================================================================
    4. GEOCODER CACHEADO (Isolate + Edge 24h + D1 90 dias + Photon OSM)
    ============================================================================ */
@@ -1073,6 +1287,7 @@ async function ensureGeocodeTable(env) {
 const CITY_GEO_META = {
   bh: {
     name: "Belo Horizonte",
+    state: "MG",
     lat: -19.9191,
     lon: -43.9386,
     bbox: "-44.30,-20.15,-43.75,-19.55",
@@ -1080,6 +1295,7 @@ const CITY_GEO_META = {
   },
   rmbh: {
     name: "Região Metropolitana de Belo Horizonte",
+    state: "MG",
     lat: -19.9191,
     lon: -43.9386,
     bbox: "-44.45,-20.20,-43.65,-19.45",
@@ -1087,6 +1303,7 @@ const CITY_GEO_META = {
   },
   contagem: {
     name: "Contagem",
+    state: "MG",
     lat: -19.932,
     lon: -44.054,
     bbox: "-44.18,-20.02,-43.96,-19.80",
@@ -1094,6 +1311,7 @@ const CITY_GEO_META = {
   },
   juizdefora: {
     name: "Juiz de Fora",
+    state: "MG",
     lat: -21.764,
     lon: -43.35,
     bbox: "-43.48,-21.86,-43.24,-21.64",
@@ -1101,6 +1319,7 @@ const CITY_GEO_META = {
   },
   betim: {
     name: "Betim",
+    state: "MG",
     lat: -19.968,
     lon: -44.198,
     bbox: "-44.32,-20.07,-44.07,-19.86",
@@ -1108,6 +1327,7 @@ const CITY_GEO_META = {
   },
   montesclaros: {
     name: "Montes Claros",
+    state: "MG",
     lat: -16.735,
     lon: -43.862,
     bbox: "-43.96,-16.82,-43.76,-16.64",
@@ -1115,6 +1335,7 @@ const CITY_GEO_META = {
   },
   uberaba: {
     name: "Uberaba",
+    state: "MG",
     lat: -19.747,
     lon: -47.932,
     bbox: "-48.06,-19.84,-47.82,-19.65",
@@ -1122,6 +1343,7 @@ const CITY_GEO_META = {
   },
   governadorvaladares: {
     name: "Governador Valadares",
+    state: "MG",
     lat: -18.851,
     lon: -41.95,
     bbox: "-42.06,-18.95,-41.84,-18.76",
@@ -1129,6 +1351,7 @@ const CITY_GEO_META = {
   },
   divinopolis: {
     name: "Divinópolis",
+    state: "MG",
     lat: -20.139,
     lon: -44.884,
     bbox: "-45.00,-20.24,-44.78,-20.04",
@@ -1136,6 +1359,7 @@ const CITY_GEO_META = {
   },
   setelagoas: {
     name: "Sete Lagoas",
+    state: "MG",
     lat: -19.466,
     lon: -44.247,
     bbox: "-44.36,-19.56,-44.14,-19.37",
@@ -1143,10 +1367,35 @@ const CITY_GEO_META = {
   },
   ipatinga: {
     name: "Ipatinga",
+    state: "MG",
     lat: -19.468,
     lon: -42.537,
     bbox: "-42.66,-19.57,-42.42,-19.37",
     viewbox: "-42.66,-19.37,-42.42,-19.57",
+  },
+  poa: {
+    name: "Porto Alegre",
+    state: "RS",
+    lat: -30.0346,
+    lon: -51.2177,
+    bbox: "-51.32,-30.26,-51.05,-29.93",
+    viewbox: "-51.32,-29.93,-51.05,-30.26",
+  },
+  cwb: {
+    name: "Curitiba",
+    state: "PR",
+    lat: -25.4284,
+    lon: -49.2733,
+    bbox: "-49.40,-25.64,-49.17,-25.33",
+    viewbox: "-49.40,-25.33,-49.17,-25.64",
+  },
+  rj: {
+    name: "Rio de Janeiro",
+    state: "RJ",
+    lat: -22.9068,
+    lon: -43.1729,
+    bbox: "-43.80,-23.09,-43.09,-22.74",
+    viewbox: "-43.80,-22.74,-43.09,-23.09",
   },
 };
 
@@ -1192,7 +1441,7 @@ async function fetchGeocodeUpstream(cityId, rawQ) {
   try {
     const nomUrl =
       `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br` +
-      `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(rawQ + ", " + geo.name + ", MG")}`;
+      `&viewbox=${geo.viewbox}&bounded=1&q=${encodeURIComponent(rawQ + ", " + geo.name + ", " + (geo.state || "MG"))}`;
     const res = await fetch(nomUrl, {
       headers: {
         "User-Agent": "MeuBusao/2.1 (https://meubusao.app/)",
@@ -1363,7 +1612,14 @@ export default {
     }
 
     if (path === "/v2/realtime" && request.method === "GET") {
-      return handlePbhRealtimeProxy(url, ctx);
+      const rtCity = (url.searchParams.get("city") || "bh").toLowerCase();
+      if (rtCity === "rj") return handleRjRealtimeProxy(url, ctx);
+      if (rtCity === "bh") return handlePbhRealtimeProxy(url, ctx);
+      return jsonResp({
+        available: false,
+        vehicles: [],
+        reason: "GPS ao vivo ainda não disponível para esta cidade.",
+      });
     }
 
     if (path === "/v2/geocode" && request.method === "GET") {
