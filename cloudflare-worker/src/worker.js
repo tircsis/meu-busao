@@ -890,6 +890,8 @@ async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, tim
   if (existing) return existing;
 
   const promise = (async () => {
+    const staleKey = `${internalKey}:stale`;
+    const staleTtl = Math.max(ttlSeconds * 6, 180);
     const cache = caches.default;
     const key = makeEdgeCacheKey(origin, internalKey);
     try {
@@ -897,38 +899,46 @@ async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, tim
       if (hit) {
         const parsedHit = await hit.json();
         memCacheSet(internalKey, parsedHit, ttlSeconds);
+        memCacheSet(staleKey, parsedHit, staleTtl);
         return parsedHit;
       }
     } catch {
       // ignore
     }
-    const res = await fetch(upstreamUrl, {
-      headers: {
-        "User-Agent": "MeuBusaoBH/2.0 (CloudflareEdgeCache)",
-        Accept: "application/json, text/plain, */*",
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-      cf: { cacheTtl: ttlSeconds, cacheEverything: true },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
-    const parsed = JSON.parse(text);
-    memCacheSet(internalKey, parsed, ttlSeconds);
     try {
-      const toStore = new Response(text, {
-        status: 200,
+      const res = await fetch(upstreamUrl, {
         headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+          "User-Agent": "MeuBusaoBH/2.0 (CloudflareEdgeCache)",
+          Accept: "application/json, text/plain, */*",
         },
+        signal: AbortSignal.timeout(timeoutMs),
+        cf: { cacheTtl: ttlSeconds, cacheEverything: true },
       });
-      if (ctx && typeof ctx.waitUntil === "function") {
-        ctx.waitUntil(cache.put(key, toStore));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const parsed = JSON.parse(text);
+      memCacheSet(internalKey, parsed, ttlSeconds);
+      memCacheSet(staleKey, parsed, staleTtl);
+      try {
+        const toStore = new Response(text, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+          },
+        });
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(cache.put(key, toStore));
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+      return parsed;
+    } catch (err) {
+      const stale = memCacheGet(staleKey);
+      if (stale) return stale;
+      throw err;
     }
-    return parsed;
   })();
 
   IN_FLIGHT_UPSTREAM.set(internalKey, promise);
@@ -1001,7 +1011,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
       isSup ? "/__internal/pbh_feed_sd_v4" : "/__internal/pbh_feed_d_v4",
       feedUrl,
       20,
-      7000,
+      9500,
       ctx
     );
 

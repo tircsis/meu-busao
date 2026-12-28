@@ -118,6 +118,8 @@
     itineraryCache: {}, // direction_key -> retorno de /api/lines/:code/itinerary
     itinMode: "streets", // 'streets' | 'stops'
     itinFilter: "",
+    expandedStreetGroups: {},
+    nearestStopResult: null,
 
     mapMode: "interactive", // 'interactive' | 'gmaps-embed'
     mapLayer: "streets", // 'streets' | 'satellite'
@@ -306,6 +308,8 @@
 
     btnSeeRouteMap: $("btn-see-route-map"),
     itinFilterInput: $("itin-filter-input"),
+    btnNearestStopItin: $("btn-nearest-stop-itin"),
+    itinNearestBanner: $("itin-nearest-banner"),
     itineraryContent: $("itinerary-content"),
 
     interactiveLayerControls: $("interactive-layer-controls"),
@@ -1023,6 +1027,8 @@
     state.directionMenuOpen = false;
     state.selectedSlotIndex = null;
     state.itinFilter = "";
+    state.expandedStreetGroups = {};
+    clearNearestStopBanner();
     el.itinFilterInput.value = "";
     el.searchDropdown.classList.add("hidden");
     hideFavStartupPrompt();
@@ -1936,7 +1942,7 @@
     return state.myStops[state.activeDirectionKey] || null;
   }
 
-  function setMyStopForActiveDirection(stopData) {
+  function setMyStopForActiveDirection(stopData, opts = {}) {
     if (!state.activeDirectionKey) return;
     if (!stopData) {
       delete state.myStops[state.activeDirectionKey];
@@ -1952,9 +1958,30 @@
     }
     saveJSON(storageKeyForCity(STORAGE_MY_STOPS, state.cityId), state.myStops);
     renderLineHeader();
+    if (state.nearestStopResult) renderNearestStopBanner();
     if (state.activeTab === "schedule") renderSchedulePanel(false);
     else if (state.activeTab === "itinerary") renderItineraryPanel();
-    if (state.activeTab === "map" || isDesktopSplit()) renderMapPanel();
+    if (state.activeTab === "map" || isDesktopSplit()) {
+      if (opts && opts.focusMapOnStop && stopData) {
+        const curZoom =
+          state.leafletMap && typeof state.leafletMap.getZoom === "function"
+            ? Math.max(state.leafletMap.getZoom(), 15)
+            : 16;
+        renderMapPanel({
+          lat: Number(stopData.lat),
+          lon: Number(stopData.lon),
+          zoom: curZoom,
+          name: stopData.stop_name,
+          isMyStop: true,
+        });
+      } else if (opts && opts.keepMapView && state.leafletMap && state.mapMode === "interactive") {
+        const c = state.leafletMap.getCenter();
+        const z = state.leafletMap.getZoom();
+        renderMapPanel({ lat: c.lat, lon: c.lng, zoom: z });
+      } else {
+        renderMapPanel();
+      }
+    }
   }
 
   function renderMyStopEtaCard(slots, dirObj, bh) {
@@ -2343,6 +2370,163 @@
      Itinerary Panel (Streets & Stops + Ida / Retorno + "Meu Ponto")
      ------------------------------------------------------------------------ */
 
+  function clearNearestStopBanner() {
+    state.nearestStopResult = null;
+    if (el.itinNearestBanner) {
+      el.itinNearestBanner.classList.add("hidden");
+      el.itinNearestBanner.classList.remove("is-error");
+      el.itinNearestBanner.innerHTML = "";
+    }
+  }
+
+  function formatDistanceMeters(meters) {
+    const d = Number(meters);
+    if (!Number.isFinite(d) || d < 0) return "";
+    if (d < 1000) return `${Math.round(d)} m`;
+    return `${(d / 1000).toFixed(1).replace(".", ",")} km`;
+  }
+
+  function groupConsecutiveStopsByStreet(legStops) {
+    const groups = [];
+    let lastKey = "";
+    (legStops || []).forEach((st) => {
+      const streetName = String(st.street_name || st.stop_name || "Via").trim();
+      const key = streetName.toLowerCase();
+      if (groups.length > 0 && key === lastKey) {
+        groups[groups.length - 1].stops.push(st);
+      } else {
+        groups.push({ street: streetName, stops: [st] });
+        lastKey = key;
+      }
+    });
+    return groups;
+  }
+
+  function renderNearestStopBanner() {
+    if (!el.itinNearestBanner) return;
+    const res = state.nearestStopResult;
+    if (!res) {
+      el.itinNearestBanner.classList.add("hidden");
+      el.itinNearestBanner.classList.remove("is-error");
+      el.itinNearestBanner.innerHTML = "";
+      return;
+    }
+    if (res.error) {
+      el.itinNearestBanner.classList.remove("hidden");
+      el.itinNearestBanner.classList.add("is-error");
+      el.itinNearestBanner.innerHTML = `
+        <div class="nearest-banner-head">
+          <div class="nearest-banner-title">📍 ${escapeHtml(res.error)}</div>
+          <button class="nearest-banner-close" type="button" data-close-nearest="1" aria-label="Fechar aviso">✕</button>
+        </div>
+      `;
+      return;
+    }
+
+    const st = res.stop;
+    const myStop = getActiveMyStop();
+    const isMine = isStopMatchingMyStop(st, myStop);
+    const distLabel = formatDistanceMeters(res.distM);
+    const relOffset = Number.isFinite(Number(res.relOffset)) ? Number(res.relOffset) : Number(st.time_offset_min || 0);
+    const markAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(st.street_name || st.stop_name)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
+
+    el.itinNearestBanner.classList.remove("hidden", "is-error");
+    el.itinNearestBanner.innerHTML = `
+      <div class="nearest-banner-head">
+        <div class="nearest-banner-title">
+          <span>Ponto mais próximo: ${escapeHtml(st.stop_name)}</span>
+          ${distLabel ? `<span class="nearest-dist-badge">${escapeHtml(distLabel)}</span>` : ""}
+        </div>
+        <button class="nearest-banner-close" type="button" data-close-nearest="1" aria-label="Fechar sugestão">✕</button>
+      </div>
+      <div class="nearest-banner-sub">Parada #${st.seq} • +${relOffset} min${res.isReturnLeg ? " do retorno" : " da saída"}</div>
+      <div class="nearest-banner-actions">
+        <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Definir como Meu Ponto"}</button>
+        <button class="nearest-map-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}" data-seq="${st.seq}">Ver no mapa →</button>
+      </div>
+    `;
+  }
+
+  async function findNearestStopInActiveItinerary() {
+    if (!state.activeDirectionKey || !el.btnNearestStopItin) return;
+    const geo = window.MEUBUSAO_GEO;
+    if (!geo || typeof geo.requestUserLocation !== "function" || typeof geo.haversineMeters !== "function") {
+      state.nearestStopResult = { error: "Localização GPS não disponível neste dispositivo." };
+      renderNearestStopBanner();
+      return;
+    }
+
+    const origLabel = el.btnNearestStopItin.textContent;
+    el.btnNearestStopItin.disabled = true;
+    el.btnNearestStopItin.textContent = "⏳ Buscando...";
+
+    try {
+      const coords = await geo.requestUserLocation();
+      const data = await loadItinerary(state.activeDirectionKey);
+      if (!data || !Array.isArray(data.stops) || data.stops.length === 0) {
+        state.nearestStopResult = { error: "Itinerário sem coordenadas disponíveis para busca por GPS." };
+        renderNearestStopBanner();
+        return;
+      }
+
+      const dirObj = state.lineData && state.lineData.directions
+        ? state.lineData.directions.find((d) => d.direction_key === state.activeDirectionKey)
+        : null;
+      const isRoundTrip = Boolean(dirObj && dirObj.is_round_trip && dirObj.return_seq > 0);
+      const isReturnLeg = Boolean(isRoundTrip && state.tripLeg === "retorno");
+      const retSeq = isRoundTrip ? Number(dirObj.return_seq) : 0;
+      const retOffset = isRoundTrip ? Number(dirObj.return_offset_min || 0) : 0;
+      const legStops = isRoundTrip
+        ? isReturnLeg
+          ? data.stops.filter((st) => st.seq >= retSeq)
+          : data.stops.filter((st) => st.seq <= retSeq)
+        : data.stops;
+
+      let bestStop = null;
+      let bestDist = Infinity;
+      legStops.forEach((st) => {
+        const sLat = Number(st.lat);
+        const sLon = Number(st.lon);
+        if (!Number.isFinite(sLat) || !Number.isFinite(sLon)) return;
+        const dist = geo.haversineMeters(coords.lat, coords.lon, sLat, sLon);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestStop = st;
+        }
+      });
+
+      if (!bestStop) {
+        state.nearestStopResult = { error: "Não foi possível localizar uma parada com coordenadas nesta linha." };
+        renderNearestStopBanner();
+        return;
+      }
+
+      const relOffset = isReturnLeg ? Math.max(0, bestStop.time_offset_min - retOffset) : bestStop.time_offset_min;
+      state.nearestStopResult = { stop: bestStop, distM: bestDist, relOffset, isReturnLeg };
+
+      // Auto-expande o grupo da rua se o ponto mais próximo estiver em uma rua com múltiplos pontos
+      if (state.itinMode === "streets") {
+        const groups = groupConsecutiveStopsByStreet(legStops);
+        groups.forEach((grp, i) => {
+          if (grp.stops.length > 1 && grp.stops.some((s) => s.seq === bestStop.seq)) {
+            const gKey = `${state.activeDirectionKey}:${state.tripLeg}:${i}:${grp.street.toLowerCase()}`;
+            state.expandedStreetGroups[gKey] = true;
+          }
+        });
+        renderItineraryPanel();
+      }
+      renderNearestStopBanner();
+    } catch {
+      state.nearestStopResult = {
+        error: "Não foi possível obter sua localização. Verifique a permissão de GPS ou toque em qualquer ponto abaixo.",
+      };
+      renderNearestStopBanner();
+    } finally {
+      el.btnNearestStopItin.disabled = false;
+      el.btnNearestStopItin.textContent = origLabel;
+    }
+  }
+
   async function renderItineraryPanel() {
     if (!state.activeDirectionKey) return;
     el.itineraryContent.innerHTML = `<div class="loading-box">Carregando itinerário oficial...</div>`;
@@ -2371,19 +2555,18 @@
     const myStop = getActiveMyStop();
 
     if (state.itinMode === "streets") {
-      // Deriva sequência limpa de ruas a partir das paradas do trecho ativo (Ida ou Retorno)
-      const legStreets = [];
-      let lastSt = "";
-      legStops.forEach((st) => {
-        if (st.street_name && st.street_name.toLowerCase() !== lastSt) {
-          legStreets.push({ street: st.street_name, stop: st });
-          lastSt = st.street_name.toLowerCase();
-        }
-      });
+      // Agrupa paradas consecutivas da mesma rua mantendo TODOS os pontos acessíveis
+      const legGroups = groupConsecutiveStopsByStreet(legStops);
+      const indexedGroups = legGroups.map((grp, origIdx) => ({ ...grp, origIdx }));
+      const filteredGroups = indexedGroups.filter(
+        (grp) =>
+          !q ||
+          grp.street.toLowerCase().includes(q) ||
+          grp.stops.some((s) => String(s.stop_name || "").toLowerCase().includes(q))
+      );
 
-      const filteredStreets = legStreets.filter((item) => !q || item.street.toLowerCase().includes(q));
-      if (filteredStreets.length === 0) {
-        el.itineraryContent.innerHTML = `<div class="empty-state">Nenhuma rua encontrada para "${escapeHtml(state.itinFilter)}".</div>`;
+      if (filteredGroups.length === 0) {
+        el.itineraryContent.innerHTML = `<div class="empty-state">Nenhuma rua ou ponto encontrado para "${escapeHtml(state.itinFilter)}".</div>`;
         return;
       }
 
@@ -2395,18 +2578,10 @@
           }</li>`
         : "";
 
-      const html = filteredStreets
-        .map(({ street, stop: matchStop }, i) => {
+      const html = filteredGroups
+        .map(({ street, stops, origIdx }, i) => {
           const isFirst = i === 0 && !q;
-          const isLast = i === filteredStreets.length - 1 && !q;
-          const isMine =
-            myStop &&
-            (myStop.seq === matchStop.seq ||
-              (myStop.street_name.toLowerCase() === street.toLowerCase() &&
-                Math.abs(myStop.seq - matchStop.seq) <= 3));
-          const latAttr = `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}"`;
-          const markAttrs = `data-mark-stop="1" data-seq="${matchStop.seq}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-offset="${matchStop.time_offset_min}"`;
-          const relOffset = isReturnLeg ? Math.max(0, matchStop.time_offset_min - retOffset) : matchStop.time_offset_min;
+          const isLast = i === filteredGroups.length - 1 && !q;
           const badge = isFirst
             ? isReturnLeg
               ? "Início do retorno (Centro)"
@@ -2417,19 +2592,83 @@
                 : isRoundTrip
                   ? "Ponto de retorno (Centro)"
                   : "Ponto final"
-              : `Via ${i + 1}`;
+              : `Via ${origIdx + 1}`;
+
+          if (stops.length === 1) {
+            const matchStop = stops[0];
+            const isMine = isStopMatchingMyStop(matchStop, myStop);
+            const latAttr = `data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-seq="${matchStop.seq}"`;
+            const markAttrs = `data-mark-stop="1" data-seq="${matchStop.seq}" data-stop-name="${escapeHtml(matchStop.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${matchStop.lat}" data-lon="${matchStop.lon}" data-offset="${matchStop.time_offset_min}"`;
+            const relOffset = isReturnLeg ? Math.max(0, matchStop.time_offset_min - retOffset) : matchStop.time_offset_min;
+            return `
+              <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
+                <span class="timeline-dot"></span>
+                <div class="timeline-row-wrap">
+                  <button class="timeline-btn" type="button" ${latAttr}>
+                    <span>
+                      <span class="timeline-title">${escapeHtml(street)}</span>
+                      <span class="timeline-sub">${badge} • +${relOffset} min${isReturnLeg ? " do retorno" : " da saída"}</span>
+                    </span>
+                  </button>
+                  <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
+                </div>
+              </li>
+            `;
+          }
+
+          const groupKey = `${state.activeDirectionKey}:${state.tripLeg}:${origIdx}:${street.toLowerCase()}`;
+          const matchedMyStop = myStop ? stops.find((s) => isStopMatchingMyStop(s, myStop)) : null;
+          const isMine = Boolean(matchedMyStop);
+          const hasStopQueryMatch = Boolean(q && !street.toLowerCase().includes(q));
+          const isExpanded = Boolean(state.expandedStreetGroups[groupKey] || hasStopQueryMatch);
+          const relOffsets = stops.map((s) =>
+            isReturnLeg ? Math.max(0, s.time_offset_min - retOffset) : s.time_offset_min
+          );
+          const minOff = Math.min(...relOffsets);
+          const maxOff = Math.max(...relOffsets);
+          const offsetRangeTxt = minOff === maxOff ? `+${minOff} min` : `+${minOff} a +${maxOff} min`;
+          const subLine = isMine
+            ? `${badge} • ${stops.length} pontos • ★ ${escapeHtml(matchedMyStop.stop_name)}`
+            : `${badge} • ${stops.length} pontos • ${offsetRangeTxt}${isReturnLeg ? " do retorno" : " da saída"}`;
+          const visibleStops = hasStopQueryMatch
+            ? stops.filter((s) => String(s.stop_name || "").toLowerCase().includes(q))
+            : stops;
+          const toggleAttr = `data-toggle-street-group="${escapeHtml(groupKey)}"`;
+
+          const subListHtml = isExpanded
+            ? `<ul class="street-sub-stops">
+                ${visibleStops
+                  .map((st) => {
+                    const stMine = isStopMatchingMyStop(st, myStop);
+                    const relOff = isReturnLeg ? Math.max(0, st.time_offset_min - retOffset) : st.time_offset_min;
+                    const stMarkAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(street)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
+                    return `
+                      <li class="street-sub-stop-row ${stMine ? "is-my-stop-sub" : ""}">
+                        <button class="street-sub-stop-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}" data-seq="${st.seq}">
+                          <span class="street-sub-stop-name">${escapeHtml(st.stop_name)}</span>
+                          <span class="street-sub-stop-meta">Parada #${st.seq} • +${relOff} min${isReturnLeg ? " do retorno" : " da saída"}</span>
+                        </button>
+                        <button class="mark-stop-btn ${stMine ? "is-my-stop" : ""}" type="button" ${stMarkAttrs}>${stMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
+                      </li>
+                    `;
+                  })
+                  .join("")}
+              </ul>`
+            : "";
+
           return `
             <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
               <span class="timeline-dot"></span>
               <div class="timeline-row-wrap">
-                <button class="timeline-btn" type="button" ${latAttr}>
+                <button class="timeline-btn" type="button" ${toggleAttr} aria-expanded="${String(isExpanded)}">
                   <span>
                     <span class="timeline-title">${escapeHtml(street)}</span>
-                    <span class="timeline-sub">${badge} • +${relOffset} min${isReturnLeg ? " do retorno" : " da saída"}</span>
+                    <span class="timeline-sub">${subLine}</span>
                   </span>
                 </button>
-                <button class="mark-stop-btn ${isMine ? "is-my-stop" : ""}" type="button" ${markAttrs}>${isMine ? "★ Seu Ponto" : "📍 Meu Ponto"}</button>
+                <button class="mark-stop-btn ${isMine ? "is-my-stop" : "is-multi"}" type="button" ${toggleAttr} aria-expanded="${String(isExpanded)}">${isMine ? `★ Seu Ponto ${isExpanded ? "▴" : "▾"}` : `📍 ${stops.length} pontos ${isExpanded ? "▴" : "▾"}`}</button>
               </div>
+              ${subListHtml}
             </li>
           `;
         })
@@ -2457,14 +2696,14 @@
         .map((st, idx) => {
           const isFirst = idx === 0 && !q;
           const isLast = idx === stops.length - 1 && !q;
-          const isMine = myStop && myStop.seq === st.seq;
+          const isMine = isStopMatchingMyStop(st, myStop);
           const relOffset = isReturnLeg ? Math.max(0, st.time_offset_min - retOffset) : st.time_offset_min;
           const markAttrs = `data-mark-stop="1" data-seq="${st.seq}" data-stop-name="${escapeHtml(st.stop_name)}" data-street-name="${escapeHtml(st.street_name)}" data-lat="${st.lat}" data-lon="${st.lon}" data-offset="${st.time_offset_min}"`;
           return `
             <li class="timeline-item ${isFirst ? "is-first" : ""} ${isLast ? "is-last" : ""} ${isMine ? "is-my-stop-item" : ""}">
               <span class="timeline-dot"></span>
               <div class="timeline-row-wrap">
-                <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}">
+                <button class="timeline-btn" type="button" data-lat="${st.lat}" data-lon="${st.lon}" data-stop-name="${escapeHtml(st.stop_name)}" data-seq="${st.seq}">
                   <span>
                     <span class="timeline-title">${escapeHtml(st.stop_name)}</span>
                     <span class="timeline-sub">Parada #${st.seq} • +${relOffset} min${isReturnLeg ? " do retorno" : " da saída"}</span>
@@ -2589,7 +2828,32 @@
         <strong style="color:var(--text-primary);">${escapeHtml(cleanName)}</strong><br/>
         ${showExtraStreet ? `<span style="color:var(--text-secondary);">${escapeHtml(cleanStreet)}</span><br/>` : ""}
         ${metaLine}
-        <a href="https://www.google.com/maps/search/?api=1&query=${Number(lat)},${Number(lon)}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;display:inline-block;margin-top:3px;">Abrir no Google Maps ↗</a>
+        <div class="map-popup-actions">
+          <button type="button" class="map-popup-unmark-btn" data-map-unmark-stop="1">Remover Meu Ponto</button>
+          <a href="https://www.google.com/maps/search/?api=1&query=${Number(lat)},${Number(lon)}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildStopPopupHtml(st, isMine) {
+    if (isMine) {
+      return buildMyStopPopupHtml(st.stop_name, st.street_name, st.seq, st.time_offset_min, st.lat, st.lon);
+    }
+    const cleanName = String(st.stop_name || "Parada").trim();
+    const cleanStreet = String(st.street_name || cleanName).trim();
+    const lat = Number(st.lat);
+    const lon = Number(st.lon);
+    const seq = Number(st.seq || 1);
+    const offset = Number(st.time_offset_min || 0);
+    return `
+      <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.38;">
+        <strong style="color:var(--text-primary);">${escapeHtml(cleanName)}</strong><br/>
+        <span style="color:var(--text-secondary);">Parada #${seq} • +${offset} min da partida</span>
+        <div class="map-popup-actions">
+          <button type="button" class="map-popup-mark-btn" data-map-mark-stop="1" data-seq="${seq}" data-stop-name="${escapeHtml(cleanName)}" data-street-name="${escapeHtml(cleanStreet)}" data-lat="${lat}" data-lon="${lon}" data-offset="${offset}">📍 Definir como Meu Ponto</button>
+          <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>
+        </div>
       </div>
     `;
   }
@@ -2695,9 +2959,7 @@
               },
       });
       marker.addListener("click", () => {
-        const html = isMine
-          ? buildMyStopPopupHtml(st.stop_name, st.street_name, st.seq, st.time_offset_min, st.lat, st.lon)
-          : `<strong>${escapeHtml(st.stop_name)}</strong><br/>Parada #${st.seq} • +${st.time_offset_min} min<br/><a href="https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lon}" target="_blank" rel="noopener noreferrer" style="color:#0F5C91;font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>`;
+        const html = buildStopPopupHtml(st, isMine);
         infoWindow.setContent(html);
         infoWindow.open(state.googleMap, marker);
       });
@@ -2733,7 +2995,7 @@
 
     if (focusPoint) {
       state.googleMap.setCenter({ lat: focusPoint.lat, lng: focusPoint.lon });
-      state.googleMap.setZoom(16);
+      state.googleMap.setZoom(Number(focusPoint.zoom) || 16);
     } else if (!bounds.isEmpty()) {
       state.googleMap.fitBounds(bounds, 36);
     }
@@ -2824,15 +3086,7 @@
       const isLast = idx === stops.length - 1;
       const isMine = isStopMatchingMyStop(st, myStop);
       if (isMine) myStopMatched = true;
-      const popupHtml = isMine
-        ? buildMyStopPopupHtml(st.stop_name, st.street_name, st.seq, st.time_offset_min, st.lat, st.lon)
-        : `
-          <div style="font-family:var(--font-sans);font-size:12.5px;line-height:1.35;">
-            <strong>${escapeHtml(st.stop_name)}</strong><br/>
-            <span style="color:var(--text-secondary);">Parada #${st.seq} • +${st.time_offset_min} min da partida</span><br/>
-            <a href="https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lon}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">Abrir no Google Maps ↗</a>
-          </div>
-        `;
+      const popupHtml = buildStopPopupHtml(st, isMine);
 
       if (isFirst || isLast) {
         const icon = L.divIcon({
@@ -2889,7 +3143,7 @@
     if (focusPoint) {
       setTimeout(() => {
         state.leafletMap.invalidateSize();
-        state.leafletMap.setView([focusPoint.lat, focusPoint.lon], 16, { animate: true });
+        state.leafletMap.setView([focusPoint.lat, focusPoint.lon], Number(focusPoint.zoom) || 16, { animate: true });
       }, 90);
     } else {
       setTimeout(() => state.leafletMap.invalidateSize(), 60);
@@ -2965,7 +3219,7 @@
       if (cloudBase) {
         try {
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 11000) : null;
           const edgeRes = await fetch(
             `${cloudBase}/v2/realtime?city=${encodeURIComponent(cid)}&linha=${encodeURIComponent(clean)}&suplementar=${sup}`,
             { signal: ctrl ? ctrl.signal : undefined }
@@ -2986,7 +3240,7 @@
       if (!data && cid === "bh") {
         try {
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
           const res = await fetch(`./api/realtime?linha=${encodeURIComponent(clean)}&suplementar=${sup}`, {
             cache: "no-store",
             signal: ctrl ? ctrl.signal : undefined,
@@ -3662,6 +3916,8 @@
       state.directionMenuOpen = false;
       state.tripLeg = "ida";
       state.selectedSlotIndex = null;
+      state.expandedStreetGroups = {};
+      clearNearestStopBanner();
       if (state.lineData && state.lineData.route) {
         saveFavoriteDirection(lineKeyOf(state.lineData.route), state.activeDirectionKey);
       }
@@ -3688,6 +3944,8 @@
         if (!btn) return;
         state.tripLeg = btn.dataset.leg === "retorno" ? "retorno" : "ida";
         state.selectedSlotIndex = null;
+        state.expandedStreetGroups = {};
+        clearNearestStopBanner();
         renderLineHeader();
         if (state.activeTab === "schedule") renderSchedulePanel(false);
         else if (state.activeTab === "itinerary") renderItineraryPanel();
@@ -3739,7 +3997,7 @@
 
     el.btnSeeRouteMap.addEventListener("click", () => setActiveTab("map"));
 
-    // Clique no itinerário: marcar "Meu Ponto" OU abrir o ponto no mapa
+    // Clique no itinerário: marcar "Meu Ponto", expandir rua com vários pontos OU abrir o ponto no mapa
     el.itineraryContent.addEventListener("click", (e) => {
       const markBtn = e.target.closest("[data-mark-stop]");
       if (markBtn) {
@@ -3760,6 +4018,16 @@
         }
         return;
       }
+      const toggleBtn = e.target.closest("[data-toggle-street-group]");
+      if (toggleBtn) {
+        e.stopPropagation();
+        const gKey = toggleBtn.dataset.toggleStreetGroup;
+        if (gKey) {
+          state.expandedStreetGroups[gKey] = !state.expandedStreetGroups[gKey];
+          renderItineraryPanel();
+        }
+        return;
+      }
       const btn = e.target.closest("[data-lat]");
       if (!btn) return;
       const lat = parseFloat(btn.dataset.lat);
@@ -3771,6 +4039,87 @@
       setActiveTab("map");
       renderMapPanel({ lat, lon, name, isMyStop });
     });
+
+    // Atalho GPS "Mais perto" dentro do itinerário
+    if (el.btnNearestStopItin) {
+      el.btnNearestStopItin.addEventListener("click", findNearestStopInActiveItinerary);
+    }
+
+    if (el.itinNearestBanner) {
+      el.itinNearestBanner.addEventListener("click", (e) => {
+        if (e.target.closest("[data-close-nearest]")) {
+          clearNearestStopBanner();
+          return;
+        }
+        const markBtn = e.target.closest("[data-mark-stop]");
+        if (markBtn) {
+          e.stopPropagation();
+          const cur = getActiveMyStop();
+          const seq = Number(markBtn.dataset.seq);
+          if (cur && cur.seq === seq) {
+            setMyStopForActiveDirection(null);
+          } else {
+            setMyStopForActiveDirection({
+              seq,
+              stop_name: markBtn.dataset.stopName,
+              street_name: markBtn.dataset.streetName,
+              lat: parseFloat(markBtn.dataset.lat),
+              lon: parseFloat(markBtn.dataset.lon),
+              time_offset_min: Number(markBtn.dataset.offset || 0),
+            });
+          }
+          return;
+        }
+        const mapBtn = e.target.closest("[data-lat]");
+        if (mapBtn) {
+          const lat = parseFloat(mapBtn.dataset.lat);
+          const lon = parseFloat(mapBtn.dataset.lon);
+          const name = mapBtn.dataset.stopName || "";
+          const seq = mapBtn.dataset.seq ? Number(mapBtn.dataset.seq) : null;
+          const isMyStop = isStopMatchingMyStop({ seq, lat, lon }, getActiveMyStop());
+          state.mapMode = "interactive";
+          setActiveTab("map");
+          renderMapPanel({ lat, lon, name, isMyStop });
+        }
+      });
+    }
+
+    // Cliques nos popups do mapa (capture phase intercepta popups Leaflet e Google Maps InfoWindow)
+    if (el.routeMap) {
+      el.routeMap.addEventListener(
+        "click",
+        (e) => {
+          const markBtn = e.target.closest("[data-map-mark-stop]");
+          if (markBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const stopData = {
+              seq: Number(markBtn.dataset.seq),
+              stop_name: markBtn.dataset.stopName,
+              street_name: markBtn.dataset.streetName,
+              lat: parseFloat(markBtn.dataset.lat),
+              lon: parseFloat(markBtn.dataset.lon),
+              time_offset_min: Number(markBtn.dataset.offset || 0),
+            };
+            if (state.leafletMap && typeof state.leafletMap.closePopup === "function") {
+              state.leafletMap.closePopup();
+            }
+            setMyStopForActiveDirection(stopData, { focusMapOnStop: true });
+            return;
+          }
+          const unmarkBtn = e.target.closest("[data-map-unmark-stop]");
+          if (unmarkBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (state.leafletMap && typeof state.leafletMap.closePopup === "function") {
+              state.leafletMap.closePopup();
+            }
+            setMyStopForActiveDirection(null, { keepMapView: true });
+          }
+        },
+        true
+      );
+    }
 
     // Atalho "Marque seu ponto no Itinerário"
     if (el.btnPromptMyStop) {
@@ -5379,6 +5728,8 @@
     if (el.countMetro) el.countMetro.textContent = "";
     state.lineData = null;
     state.itineraryCache = {};
+    state.expandedStreetGroups = {};
+    clearNearestStopBanner();
     state.stopsIndex = null;
     state.metroStopsIndex = null;
     state.mergedStopsIndex = null;

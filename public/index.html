@@ -509,11 +509,17 @@
             </button>
           </div>
 
-          <p class="itin-helper-tip">Toque em <strong>📍 Meu Ponto</strong> na sua rua ou parada para ver o tempo médio até o próximo ônibus chegar lá.</p>
+          <p class="itin-helper-tip">Toque em <strong>📍 Meu Ponto</strong> na sua rua (ou escolha o número exato quando houver vários pontos), use o GPS ou toque em qualquer bolinha no mapa.</p>
 
-          <div class="itin-search-wrap">
-            <input id="itin-filter-input" type="search" placeholder="Filtrar rua ou ponto neste itinerário..." aria-label="Filtrar itinerário" />
+          <div class="itin-tools-row">
+            <div class="itin-search-wrap">
+              <input id="itin-filter-input" type="search" placeholder="Filtrar rua, número ou ponto..." aria-label="Filtrar itinerário" />
+            </div>
+            <button id="btn-nearest-stop-itin" class="btn-nearest-stop" type="button" title="Encontrar o ponto desta linha mais próximo da sua localização atual">
+              📍 Mais perto
+            </button>
           </div>
+          <div id="itin-nearest-banner" class="itin-nearest-banner hidden" role="status"></div>
 
           <div id="itinerary-content" class="itinerary-card"></div>
         </div>

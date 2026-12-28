@@ -808,34 +808,71 @@ public class MainActivity extends AppCompatActivity {
         private Map<String, Set<String>> getLineToNlDictionary() {
             long now = System.currentTimeMillis();
             synchronized (realtimeLock) {
-                if (lineToNlMap != null && (now - lineMapLoadedAt) < 24L * 60L * 60L * 1000L) {
+                if (lineToNlMap != null && !lineToNlMap.isEmpty() && (now - lineMapLoadedAt) < 24L * 60L * 60L * 1000L) {
                     return lineToNlMap;
                 }
             }
             Map<String, Set<String>> built = new HashMap<>();
-            try {
-                String raw = httpGetText(PBH_CKAN_LINES_URL, 6000);
-                JSONObject root = new JSONObject(raw);
-                JSONObject result = root.optJSONObject("result");
-                JSONArray records = result != null ? result.optJSONArray("records") : null;
-                if (records != null) {
-                    for (int i = 0; i < records.length(); i++) {
-                        JSONObject rec = records.optJSONObject(i);
-                        if (rec == null) continue;
-                        String linha = rec.optString("Linha", "").trim().toUpperCase(Locale.ROOT);
-                        String nl = rec.optString("NumeroLinha", "").trim().toUpperCase(Locale.ROOT);
-                        if (!linha.isEmpty() && !nl.isEmpty()) {
-                            String norm = linha.replaceAll("[^0-9A-Z]", "");
-                            Set<String> set = built.get(norm);
-                            if (set == null) {
-                                set = new HashSet<>();
-                                built.put(norm, set);
-                            }
+            // 1. Dicionário oficial embutido offline (evita depender do CKAN PBH / erros 403)
+            try (InputStream is = assets.open("nlmap_bh.json");
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+                JSONObject mapObj = new JSONObject(sb.toString());
+                java.util.Iterator<String> keys = mapObj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    JSONArray arr = mapObj.optJSONArray(k);
+                    if (arr == null || arr.length() == 0) continue;
+                    String norm = k.trim().toUpperCase(Locale.ROOT).replaceAll("[^0-9A-Z]", "");
+                    if (norm.isEmpty()) continue;
+                    Set<String> set = built.get(norm);
+                    if (set == null) {
+                        set = new HashSet<>();
+                        built.put(norm, set);
+                    }
+                    for (int i = 0; i < arr.length(); i++) {
+                        String nl = arr.optString(i, "").trim().toUpperCase(Locale.ROOT);
+                        if (!nl.isEmpty()) {
                             set.add(nl);
+                            try {
+                                set.add(String.valueOf(Integer.parseInt(nl)));
+                            } catch (NumberFormatException ignored) {
+                            }
                         }
                     }
                 }
             } catch (Exception ignored) {
+            }
+            // 2. Fallback CKAN apenas se o asset embutido estiver vazio
+            if (built.isEmpty()) {
+                try {
+                    String raw = httpGetText(PBH_CKAN_LINES_URL, 6000);
+                    JSONObject root = new JSONObject(raw);
+                    JSONObject result = root.optJSONObject("result");
+                    JSONArray records = result != null ? result.optJSONArray("records") : null;
+                    if (records != null) {
+                        for (int i = 0; i < records.length(); i++) {
+                            JSONObject rec = records.optJSONObject(i);
+                            if (rec == null) continue;
+                            String linha = rec.optString("Linha", "").trim().toUpperCase(Locale.ROOT);
+                            String nl = rec.optString("NumeroLinha", "").trim().toUpperCase(Locale.ROOT);
+                            if (!linha.isEmpty() && !nl.isEmpty()) {
+                                String norm = linha.replaceAll("[^0-9A-Z]", "");
+                                Set<String> set = built.get(norm);
+                                if (set == null) {
+                                    set = new HashSet<>();
+                                    built.put(norm, set);
+                                }
+                                set.add(nl);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
             }
             synchronized (realtimeLock) {
                 if (!built.isEmpty()) {
@@ -848,28 +885,38 @@ public class MainActivity extends AppCompatActivity {
 
         private String fetchPbhRealtimeFeed(boolean isSuplementar) throws IOException {
             long now = System.currentTimeMillis();
+            String staleFeed = null;
             synchronized (realtimeLock) {
-                if (isSuplementar && cachedFeedSD != null && (now - cachedFeedSDAt) < 15000L) {
-                    return cachedFeedSD;
+                if (isSuplementar && cachedFeedSD != null) {
+                    if ((now - cachedFeedSDAt) < 15000L) return cachedFeedSD;
+                    if ((now - cachedFeedSDAt) < 180000L) staleFeed = cachedFeedSD;
                 }
-                if (!isSuplementar && cachedFeedD != null && (now - cachedFeedDAt) < 15000L) {
-                    return cachedFeedD;
+                if (!isSuplementar && cachedFeedD != null) {
+                    if ((now - cachedFeedDAt) < 15000L) return cachedFeedD;
+                    if ((now - cachedFeedDAt) < 180000L) staleFeed = cachedFeedD;
                 }
             }
             String url = isSuplementar
                 ? "https://temporeal.pbh.gov.br/?param=SD"
                 : "https://temporeal.pbh.gov.br/?param=D";
-            String raw = httpGetText(url, 6500);
-            synchronized (realtimeLock) {
-                if (isSuplementar) {
-                    cachedFeedSD = raw;
-                    cachedFeedSDAt = now;
-                } else {
-                    cachedFeedD = raw;
-                    cachedFeedDAt = now;
+            try {
+                String raw = httpGetText(url, 10000);
+                synchronized (realtimeLock) {
+                    if (isSuplementar) {
+                        cachedFeedSD = raw;
+                        cachedFeedSDAt = now;
+                    } else {
+                        cachedFeedD = raw;
+                        cachedFeedDAt = now;
+                    }
                 }
+                return raw;
+            } catch (IOException e) {
+                if (staleFeed != null) {
+                    return staleFeed;
+                }
+                throw e;
             }
-            return raw;
         }
 
         private WebResourceResponse handlePbhRealtime(Uri uri) {
@@ -883,37 +930,73 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 String normShort = shortName.replaceAll("[^0-9A-Z]", "");
-                Set<String> targetNls = new HashSet<>();
-                targetNls.add(shortName);
-                targetNls.add(normShort);
+                String strippedShort = normShort;
+                try {
+                    if (normShort.matches("\\d+")) {
+                        strippedShort = String.valueOf(Integer.parseInt(normShort));
+                    }
+                } catch (NumberFormatException ignored) {
+                }
 
                 Map<String, Set<String>> dict = getLineToNlDictionary();
+                Set<String> targetNls = new HashSet<>();
                 Set<String> mapped = dict.get(normShort);
-                if (mapped != null) {
+                if (mapped == null) mapped = dict.get(strippedShort);
+                if (mapped != null && !mapped.isEmpty()) {
                     targetNls.addAll(mapped);
+                } else {
+                    targetNls.add(shortName);
+                    targetNls.add(normShort);
+                    targetNls.add(strippedShort);
                 }
 
                 String rawFeed = fetchPbhRealtimeFeed(isSup);
                 JSONArray arr = new JSONArray(rawFeed);
-                JSONArray vehicles = new JSONArray();
+                Map<String, JSONObject> byVehicle = new HashMap<>();
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject item = arr.optJSONObject(i);
                     if (item == null) continue;
-                    String nl = item.optString("NL", "").trim().toUpperCase(Locale.ROOT);
-                    if (targetNls.contains(nl)) {
-                        double lat = item.optDouble("LT", Double.NaN);
-                        double lon = item.optDouble("LG", Double.NaN);
-                        if (!Double.isNaN(lat) && !Double.isNaN(lon)) {
-                            JSONObject v = new JSONObject();
-                            v.put("id", item.optString("NV", ""));
-                            v.put("lat", lat);
-                            v.put("lon", lon);
-                            v.put("speed", item.optDouble("VL", 0.0));
-                            v.put("direction", item.optString("SV", ""));
-                            v.put("hr", item.optString("HR", ""));
-                            vehicles.put(v);
+                    String nlRaw = item.optString("NL", "").trim().toUpperCase(Locale.ROOT);
+                    String nlStripped = nlRaw;
+                    try {
+                        if (nlRaw.matches("\\d+")) {
+                            nlStripped = String.valueOf(Integer.parseInt(nlRaw));
                         }
+                    } catch (NumberFormatException ignored) {
                     }
+                    if (!targetNls.contains(nlRaw) && !targetNls.contains(nlStripped)) continue;
+
+                    double lat = item.optDouble("LT", Double.NaN);
+                    double lon = item.optDouble("LG", Double.NaN);
+                    if (Double.isNaN(lat) || Double.isNaN(lon)) continue;
+                    if (lat < -20.25 || lat > -19.55 || lon < -44.25 || lon > -43.65) continue;
+
+                    String sv = item.optString("SV", "").trim();
+                    double speed = item.optDouble("VL", 0.0);
+                    if (!isSup) {
+                        if (!"1".equals(sv) && !"2".equals(sv)) continue;
+                    } else {
+                        if (!"1".equals(sv) && !"2".equals(sv) && !(sv.isEmpty() && speed >= 5.0)) continue;
+                    }
+
+                    String id = item.optString("NV", "").trim();
+                    String hr = item.optString("HR", "").trim();
+                    String key = !id.isEmpty() ? id : String.format(Locale.US, "%.5f,%.5f", lat, lon);
+                    JSONObject prev = byVehicle.get(key);
+                    if (prev == null || hr.compareTo(prev.optString("hr", "")) >= 0) {
+                        JSONObject v = new JSONObject();
+                        v.put("id", id);
+                        v.put("lat", lat);
+                        v.put("lon", lon);
+                        v.put("speed", speed);
+                        v.put("direction", sv);
+                        v.put("hr", hr);
+                        byVehicle.put(key, v);
+                    }
+                }
+                JSONArray vehicles = new JSONArray();
+                for (JSONObject v : byVehicle.values()) {
+                    vehicles.put(v);
                 }
 
                 JSONObject out = new JSONObject();
