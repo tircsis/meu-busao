@@ -5332,7 +5332,12 @@
     closeSettingsModal();
     const v2 = window.MEUBUSAO_V2;
     const list = (state.citiesRegistry && state.citiesRegistry.cities) || [v2.DEFAULT_BH_CITY];
-    el.cityListContainer.innerHTML = list
+    const sortedList = [...list].sort((a, b) => {
+      const aRank = a && a.status === "active" ? 0 : 1;
+      const bRank = b && b.status === "active" ? 0 : 1;
+      return aRank - bRank;
+    });
+    el.cityListContainer.innerHTML = sortedList
       .map((c) => {
         const isCurrent = c.id === state.cityId;
         const isActive = c.status === "active";
