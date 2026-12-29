@@ -155,6 +155,7 @@
 
     // v2.0 — Reportes Colaborativos, Notícias Oficiais, Ouvidoria e Multi-Cidades
     cityId: "bh",
+    sessionLineOpens: 0,
     citiesRegistry: null,
     activeCity: null,
     newsData: null,
@@ -934,6 +935,17 @@
     if (el.viewNews) el.viewNews.classList.add("hidden");
   }
 
+  function preloadNativeInterstitial() {
+    try {
+      if (state.adFree) return;
+      if (window.MeuBusaoAds && typeof window.MeuBusaoAds.preloadInterstitial === "function") {
+        window.MeuBusaoAds.preloadInterstitial();
+      }
+    } catch {
+      // Ignora em navegadores web sem ponte Android nativa
+    }
+  }
+
   function triggerNativeInterstitial(trigger) {
     try {
       if (state.adFree) return;
@@ -956,6 +968,9 @@
       el.viewRoutePlanner.classList.remove("hidden");
       updateAppModeNavUI("route");
       window.scrollTo({ top: 0, behavior: "instant" });
+      if (previousView !== "route") {
+        triggerNativeInterstitial("route");
+      }
       await Promise.all([loadExploreData().catch(() => null), loadStopsIndex().catch(() => null)]);
       return;
     }
@@ -965,6 +980,7 @@
       el.viewNearby.classList.remove("hidden");
       updateAppModeNavUI("nearby");
       window.scrollTo({ top: 0, behavior: "instant" });
+      preloadNativeInterstitial();
       await loadStopsIndex().catch(() => null);
       if (state.nearbyCoords) {
         renderNearbyResults(state.nearbyCoords.lat, state.nearbyCoords.lon, state.nearbyCoords.label);
@@ -1019,6 +1035,15 @@
     const code = ref.code;
     const lineKey = ref.key;
     if (!code) return;
+
+    if (pushHistory) {
+      state.sessionLineOpens = (state.sessionLineOpens || 0) + 1;
+      if (state.sessionLineOpens === 1) {
+        preloadNativeInterstitial();
+      } else if (state.sessionLineOpens >= 3) {
+        triggerNativeInterstitial("line_switch");
+      }
+    }
 
     stopLiveBusPolling(true);
     state.currentView = "line";
@@ -5637,7 +5662,13 @@
     const saved = v2.getSavedCityId();
     const list = (state.citiesRegistry && state.citiesRegistry.cities) || [v2.DEFAULT_BH_CITY];
 
-    const chosenId = saved && list.some((c) => c.id === saved && c.status === "active") ? saved : "bh";
+    const params = new URLSearchParams(window.location.search);
+    const paramCity = (params.get("cidade") || params.get("city") || "").trim().toLowerCase();
+    const hasValidParamCity = Boolean(paramCity && list.some((c) => c.id === paramCity && c.status === "active"));
+
+    const chosenId = hasValidParamCity
+      ? paramCity
+      : (saved && list.some((c) => c.id === saved && c.status === "active") ? saved : "bh");
     state.cityId = chosenId;
     state.activeCity = list.find((c) => c.id === chosenId) || v2.DEFAULT_BH_CITY;
     loadCityScopedUserState(chosenId);
@@ -5645,9 +5676,10 @@
 
     // No primeiro acesso de um usuário novo (sem cidade salva e sem favoritos/linhas iniciais prévias),
     // exibe a tela de escolha de cidade (salva persistentemente ao escolher ou fechar)
-    const params = new URLSearchParams(window.location.search);
     if (!saved) {
-      if (state.favorites.length === 0 && state.startupLines.length === 0 && !params.get("linha")) {
+      if (hasValidParamCity || params.get("linha")) {
+        v2.saveCityId(chosenId);
+      } else if (state.favorites.length === 0 && state.startupLines.length === 0) {
         state.isFirstVisitCityPending = true;
         openCityModal();
       } else {

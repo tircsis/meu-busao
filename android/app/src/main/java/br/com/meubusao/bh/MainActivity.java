@@ -449,10 +449,18 @@ public class MainActivity extends AppCompatActivity {
 
     private class AdsBridge {
         @JavascriptInterface
+        public void preloadInterstitial() {
+            runOnUiThread(MainActivity.this::preloadInterstitialIfEligible);
+        }
+
+        @JavascriptInterface
         public void maybeShowInterstitial(String trigger) {
             final String safeTrigger = sanitizeText(trigger, 32);
-            // Somente transições naturais autorizadas (Explore / Notícias), nunca na abertura ou saída do app
-            if (!"explore".equals(safeTrigger) && !"news".equals(safeTrigger)) {
+            // Somente transições naturais autorizadas (Explore / Notícias / Como Ir / Troca de linha), nunca na abertura ou saída
+            if (!"explore".equals(safeTrigger)
+                && !"news".equals(safeTrigger)
+                && !"route".equals(safeTrigger)
+                && !"line_switch".equals(safeTrigger)) {
                 return;
             }
             runOnUiThread(MainActivity.this::showInterstitialIfEligible);
@@ -474,15 +482,13 @@ public class MainActivity extends AppCompatActivity {
             if (adView == null) {
                 loadAdaptiveFooterBanner();
             }
-            preloadInterstitialIfEligible();
+            // Pré-carregamento do intersticial é sob demanda (lazy) via AdsBridge.preloadInterstitial()
+            // para evitar requisições desperdiçadas em consultas rápidas e manter o Show Rate alto (>75%).
             return;
         }
         mobileAdsInitialized = true;
         new Thread(() -> MobileAds.initialize(this, initializationStatus ->
-            runOnUiThread(() -> {
-                loadAdaptiveFooterBanner();
-                preloadInterstitialIfEligible();
-            })
+            runOnUiThread(this::loadAdaptiveFooterBanner)
         )).start();
     }
 
