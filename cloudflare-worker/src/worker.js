@@ -1098,7 +1098,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
     return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
   }
 
-  const rtMemKey = `rt5:${shortName}:${isSup ? "1" : "0"}`;
+  const rtMemKey = `rt6:${shortName}:${isSup ? "1" : "0"}`;
   const memHit = memCacheGet(rtMemKey);
   if (memHit) {
     return jsonResp(memHit, 200, {
@@ -1110,7 +1110,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
   const cache = caches.default;
   const lineCacheKey = makeEdgeCacheKey(
     url.origin,
-    `/v2/realtime?v=5&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
+    `/v2/realtime?v=6&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
   );
   try {
     const cached = await cache.match(lineCacheKey);
@@ -1208,6 +1208,8 @@ async function handlePbhRealtimeProxy(url, ctx) {
     if (degraded) {
       payload.notice =
         "Central de GPS da PBH com instabilidade momentânea (poucos ônibus transmitindo sinal agora).";
+    } else if (vehicles.length === 0) {
+      payload.notice = `Sem sinal GPS da PBH para a linha ${shortName} no momento. Atualizando a cada 30s...`;
     }
     memCacheSet(rtMemKey, payload, 20);
 
