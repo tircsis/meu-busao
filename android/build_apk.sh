@@ -29,7 +29,7 @@ done
 rm -rf "$ASSETS_WWW"
 mkdir -p "$ASSETS_WWW" "$RELEASE_DIR"
 cp -a "$DIST_DIR/." "$ASSETS_WWW/"
-rm -rf "$ASSETS_WWW/download" "$ASSETS_WWW/CNAME" "$ASSETS_WWW/ads.txt" "$ASSETS_WWW/app-ads.txt" "$ASSETS_WWW/data/cities"
+rm -rf "$ASSETS_WWW/download" "$ASSETS_WWW/CNAME" "$ASSETS_WWW/ads.txt" "$ASSETS_WWW/app-ads.txt" "$ASSETS_WWW/data/cities" "$ASSETS_WWW/guias" "$ASSETS_WWW/sobre.html" "$ASSETS_WWW/contato.html" "$ASSETS_WWW/termos.html" "$ASSETS_WWW/guia-uso.html" "$ASSETS_WWW/editorial.css" "$ASSETS_WWW/robots.txt" "$ASSETS_WWW/sitemap.xml"
 
 echo "=== [3/5] Garantindo chave de upload (keystore) ==="
 if [ -z "$KEY_PASS" ]; then

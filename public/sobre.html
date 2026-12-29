@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0B3D60" />
+  <meta name="google-adsense-account" content="ca-pub-9195249549051056" />
+  <meta name="description" content="Conheça o Meu Busão: nossa missão, metodologia de atualização com dados públicos abertos, as 14 localidades atendidas em MG, RJ, PR e RS e nosso compromisso editorial." />
+  <title>Sobre o Meu Busão — Dados Abertos e Mobilidade Urbana</title>
+  <link rel="canonical" href="https://meubusao.app/sobre.html" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./editorial.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9195249549051056" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header class="ed-header">
+    <div class="ed-header-inner">
+      <a class="ed-brand" href="./">
+        <span class="ed-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="4" y="4" width="20" height="17" rx="4" fill="currentColor"/>
+            <rect x="6.5" y="7" width="15" height="6.5" rx="1.5" fill="#0B3D60"/>
+            <circle cx="9" cy="17.5" r="1.6" fill="#E87722"/>
+            <circle cx="19" cy="17.5" r="1.6" fill="#E87722"/>
+            <rect x="6.5" y="21" width="3.5" height="3" rx="1" fill="currentColor"/>
+            <rect x="18" y="21" width="3.5" height="3" rx="1" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>Meu Busão</span>
+      </a>
+      <nav class="ed-nav" aria-label="Navegação principal">
+        <a class="ed-nav-cta" href="./">Abrir App</a>
+        <a href="./guias/">Guias por Cidade</a>
+        <a href="./guia-uso.html">Como Usar</a>
+        <a class="is-current" href="./sobre.html">Sobre</a>
+        <a href="./contato.html">Contato</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="ed-main">
+    <nav class="ed-breadcrumb" aria-label="Caminho de navegação">
+      <a href="./">Início</a>
+      <span>/</span>
+      <span>Sobre o Meu Busão</span>
+    </nav>
+
+    <section class="ed-hero">
+      <span class="ed-kicker">Transparência &amp; Missão</span>
+      <h1>Sobre o Meu Busão</h1>
+      <p>Uma plataforma independente criada para tornar a consulta de horários, itinerários e posições em tempo real do transporte público brasileiro mais rápida, clara e acessível — no celular e no computador.</p>
+      <div class="ed-meta">
+        <span>Última atualização: 29 de dezembro de 2026</span>
+        <span>14 localidades ativas em 4 estados</span>
+      </div>
+    </section>
+
+    <article class="ed-card">
+      <h2>Nossa missão</h2>
+      <p>Quem depende de ônibus todos os dias sabe como pode ser frustrante procurar uma tabela oficial escondida em PDFs pesados, páginas antigas que não abrem bem no celular ou portais sem busca por endereço. O <strong>Meu Busão</strong> nasceu justamente para resolver esse problema prático da rotina urbana: reunir dados públicos oficiais em uma interface leve, organizada e pensada para decisões rápidas no ponto.</p>
+      <p>Além da consulta de linhas e paradas, produzimos <strong>guias editoriais gratuitos</strong> sobre o funcionamento dos sistemas de transporte em cada cidade atendida — explicando cartões de bilhetagem, redes integradas, corredores de BRT, regras de feriados municipais e boas práticas para planejar viagens com menos espera.</p>
+      <div class="ed-callout">
+        <strong>Aviso de independência:</strong> O Meu Busão é um projeto <strong>independente</strong> e não possui vínculo institucional, contratual ou governamental com prefeituras, secretarias municipais, autarquias ou consórcios de transporte. Todas as marcas e dados públicos pertencem aos respectivos órgãos emissores e são utilizados em conformidade com as políticas de dados abertos.
+      </div>
+    </article>
+
+    <article class="ed-card">
+      <h2>Como os dados são atualizados</h2>
+      <p>A base do Meu Busão é construída com rotinas automatizadas de sincronização a partir de fontes públicas oficiais (arquivos <strong>GTFS</strong>, APIs de dados abertos e feeds RSS de notícias municipais):</p>
+      <ol>
+        <li><strong>Quadros de horários e itinerários:</strong> processados diariamente (quando há feed automatizado) e convertidos em pacotes otimizados para carregamento instantâneo, respeitando dia útil, sábado, domingo e feriados municipais.</li>
+        <li><strong>GPS em tempo real:</strong> em cidades com feed oficial aberto (atualmente <strong>Belo Horizonte</strong> e <strong>Rio de Janeiro</strong>), os veículos são consultados por meio de proxy cacheado em borda para entregar posições atualizadas sem sobrecarregar os servidores públicos.</li>
+        <li><strong>Notícias oficiais e avisos de operação:</strong> coletados dos canais públicos das secretarias e empresas gestoras de trânsito, destacando interdições, desvios e alterações de linhas.</li>
+        <li><strong>Relatos colaborativos anônimos:</strong> os passageiros podem compartilhar a situação momentânea de uma linha (lotação, pontualidade, ar-condicionado e segurança) apenas por tags pré-aprovadas, sem texto livre e sem cadastro pessoal.</li>
+      </ol>
+      <div class="ed-tip">
+        <strong>Curadoria contínua:</strong> Quando identificamos instabilidades em uma fonte pública (como lentidão ou queda temporária no servidor de telemetria), exibimos avisos claros dentro do aplicativo em vez de ocultar o problema ou inventar previsões.
+      </div>
+    </article>
+
+    <article class="ed-card">
+      <h2>Fontes oficiais utilizadas (14 localidades ativas)</h2>
+      <p>Cada cidade integrada ao Meu Busão indica claramente seu órgão gestor e aponta diretamente para os canais oficiais de consulta e ouvidoria:</p>
+      <div class="ed-table-wrap">
+        <table class="ed-table">
+          <thead>
+            <tr>
+              <th>Localidade</th>
+              <th>UF</th>
+              <th>Órgão / Operador</th>
+              <th>GPS ao vivo</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Belo Horizonte</strong></td><td>MG</td><td><a href="https://portalsumob.pbh.gov.br/quadrodehorario" target="_blank" rel="noopener noreferrer">SUMOB / BHTrans (PBH)</a></td><td>Sim</td></tr>
+            <tr><td><strong>Grande BH (Metropolitano)</strong></td><td>MG</td><td><a href="https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte" target="_blank" rel="noopener noreferrer">SEINFRA / DER-MG</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Contagem</strong></td><td>MG</td><td><a href="https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/" target="_blank" rel="noopener noreferrer">TransCon</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Betim</strong></td><td>MG</td><td><a href="https://www.betim.mg.gov.br/horarios-do-transporte-publico" target="_blank" rel="noopener noreferrer">ECOS / Pref. de Betim</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Juiz de Fora</strong></td><td>MG</td><td><a href="https://www.pjf.mg.gov.br/onibus/itinerario/" target="_blank" rel="noopener noreferrer">SMU / Via JF</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Montes Claros</strong></td><td>MG</td><td><a href="https://www.mocbus.com.br/index.php/consulta-por-linhas" target="_blank" rel="noopener noreferrer">MCTrans / MocBus</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Uberaba</strong></td><td>MG</td><td><a href="https://www.uberaba.mg.gov.br/portal/conteudo,25484" target="_blank" rel="noopener noreferrer">SETR / Transube</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Governador Valadares</strong></td><td>MG</td><td><a href="https://mobigv.com.br/linhas-e-horarios/" target="_blank" rel="noopener noreferrer">SMOSU / Mobi GV</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Divinópolis</strong></td><td>MG</td><td><a href="http://www.consorciotransoeste.com.br/linhasehorarios.php" target="_blank" rel="noopener noreferrer">SETTRANS / TransOeste</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Sete Lagoas</strong></td><td>MG</td><td><a href="https://www.setelagoas.mg.gov.br/" target="_blank" rel="noopener noreferrer">SELTRANS / Turi</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Ipatinga</strong></td><td>MG</td><td><a href="https://www.saritur.com.br/urbano/" target="_blank" rel="noopener noreferrer">SESUMA / Saritur</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Rio de Janeiro</strong></td><td>RJ</td><td><a href="https://transportes.prefeitura.rio/" target="_blank" rel="noopener noreferrer">SMTR / Data.Rio</a></td><td>Sim (BRT + RIO)</td></tr>
+            <tr><td><strong>Curitiba</strong></td><td>PR</td><td><a href="https://www.urbs.curitiba.pr.gov.br/" target="_blank" rel="noopener noreferrer">URBS</a></td><td>Em estudo</td></tr>
+            <tr><td><strong>Porto Alegre</strong></td><td>RS</td><td><a href="https://prefeitura.poa.br/eptc" target="_blank" rel="noopener noreferrer">EPTC</a></td><td>Em estudo</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Outras capitais e cidades importantes — como Uberlândia, Ribeirão das Neves, São Paulo, Vitória/RMGV e Brasília — já estão em estudo e dependem da disponibilidade estável de dados públicos abertos para serem liberadas com qualidade.</p>
+    </article>
+
+    <article class="ed-card">
+      <h2>Sustentabilidade e privacidade</h2>
+      <p>O acesso ao Meu Busão é <strong>gratuito</strong> tanto no navegador quanto no aplicativo Android. Para custear infraestrutura de servidores, domínio e manutenção contínua das integrações, exibimos publicidade discreta por meio do Google AdSense (na web) e Google AdMob (no Android). No app Android, há também opção única de remoção de anúncios via Google Play Billing.</p>
+      <p>Não exigimos cadastro, não vendemos dados pessoais e não coletamos histórico de localização em segundo plano. Você pode conferir todos os detalhes na nossa <a href="./privacidade.html">Política de Privacidade</a> e nos <a href="./termos.html">Termos de Uso</a>.</p>
+    </article>
+
+    <section class="ed-cta">
+      <div>
+        <h2>Consulte sua linha agora</h2>
+        <p>Veja horários atualizados, itinerários completos, paradas no mapa e relatos da comunidade.</p>
+      </div>
+      <div class="ed-cta-actions">
+        <a class="ed-btn-primary" href="./">Abrir o Meu Busão</a>
+        <a class="ed-btn-secondary" href="./guias/">Explorar Guias</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ed-footer">
+    <div class="ed-footer-inner">
+      <div class="ed-footer-links">
+        <a href="./">Início (App)</a>
+        <a href="./guias/">Guias por Cidade</a>
+        <a href="./guia-uso.html">Guia de Uso e FAQ</a>
+        <a href="./sobre.html">Sobre</a>
+        <a href="./contato.html">Contato</a>
+        <a href="./termos.html">Termos de Uso</a>
+        <a href="./privacidade.html">Política de Privacidade</a>
+      </div>
+      <p class="ed-footer-copy">
+        <strong>Meu Busão</strong> © 2026 — Ferramenta independente de consulta ao transporte público brasileiro.
+        Sem vínculo oficial com prefeituras, secretarias ou empresas operadoras. Dados baseados em fontes públicas abertas.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
