@@ -3549,7 +3549,9 @@
         if (state.leafletLayers.liveBusGroup) state.leafletLayers.liveBusGroup.clearLayers();
         state.liveBusMarkers.clear();
         el.liveBusStatus.classList.add("is-warn");
-        el.liveBusStatus.textContent = `🛰️ Nenhum ônibus da linha ${code} circulando no itinerário agora (${bh.hhmm}). Atualizando a cada 30s...`;
+        el.liveBusStatus.textContent = data.notice
+          ? `🛰️ ${data.notice} (${bh.hhmm})`
+          : `🛰️ Nenhum ônibus da linha ${code} circulando no itinerário agora (${bh.hhmm}). Atualizando a cada 30s...`;
         return;
       }
 

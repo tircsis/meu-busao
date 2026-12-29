@@ -883,6 +883,59 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        private boolean isFreshPbhHr(String hr, long nowMs) {
+            if (hr == null || hr.length() != 14) return false;
+            try {
+                int y = Integer.parseInt(hr.substring(0, 4));
+                int mo = Integer.parseInt(hr.substring(4, 6));
+                int d = Integer.parseInt(hr.substring(6, 8));
+                int h = Integer.parseInt(hr.substring(8, 10));
+                int mi = Integer.parseInt(hr.substring(10, 12));
+                int sec = Integer.parseInt(hr.substring(12, 14));
+                java.util.Calendar cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+                cal.set(y, mo - 1, d, h + 3, mi, sec);
+                cal.set(java.util.Calendar.MILLISECOND, 0);
+                long ageMs = nowMs - cal.getTimeInMillis();
+                return ageMs >= -120000L && ageMs <= 360000L;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        private JSONArray parsePbhCsvToJsonArray(String csvText) {
+            JSONArray out = new JSONArray();
+            if (csvText == null || csvText.isEmpty()) return out;
+            String[] lines = csvText.split("\\r?\\n");
+            String[] headers = null;
+            for (String rawLine : lines) {
+                String line = rawLine.trim();
+                if (line.isEmpty()) continue;
+                String[] cols = line.split(";");
+                if (headers == null) {
+                    headers = new String[cols.length];
+                    for (int j = 0; j < cols.length; j++) {
+                        headers[j] = cols[j].trim().toUpperCase(Locale.ROOT);
+                    }
+                    continue;
+                }
+                if (cols.length < 7) continue;
+                try {
+                    JSONObject rec = new JSONObject();
+                    for (int j = 0; j < headers.length && j < cols.length; j++) {
+                        String k = headers[j];
+                        String val = cols[j].trim();
+                        if ("LT".equals(k) || "LG".equals(k) || "VL".equals(k)) {
+                            val = val.replace(',', '.');
+                        }
+                        rec.put(k, val);
+                    }
+                    out.put(rec);
+                } catch (Exception ignored) {
+                }
+            }
+            return out;
+        }
+
         private String fetchPbhRealtimeFeed(boolean isSuplementar) throws IOException {
             long now = System.currentTimeMillis();
             String staleFeed = null;
@@ -896,11 +949,30 @@ public class MainActivity extends AppCompatActivity {
                     if ((now - cachedFeedDAt) < 180000L) staleFeed = cachedFeedD;
                 }
             }
-            String url = isSuplementar
+            String csvUrl = isSuplementar
+                ? "https://temporeal.pbh.gov.br/?param=SC"
+                : "https://temporeal.pbh.gov.br/?param=C";
+            String jsonUrl = isSuplementar
                 ? "https://temporeal.pbh.gov.br/?param=SD"
                 : "https://temporeal.pbh.gov.br/?param=D";
+            String raw = null;
+            IOException lastErr = null;
             try {
-                String raw = httpGetText(url, 10000);
+                String candidate = httpGetText(csvUrl, 7000);
+                if (candidate != null && candidate.indexOf('\n') > 0) {
+                    raw = candidate;
+                }
+            } catch (IOException e) {
+                lastErr = e;
+            }
+            if (raw == null) {
+                try {
+                    raw = httpGetText(jsonUrl, 10000);
+                } catch (IOException e) {
+                    lastErr = e;
+                }
+            }
+            if (raw != null) {
                 synchronized (realtimeLock) {
                     if (isSuplementar) {
                         cachedFeedSD = raw;
@@ -911,12 +983,11 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 return raw;
-            } catch (IOException e) {
-                if (staleFeed != null) {
-                    return staleFeed;
-                }
-                throw e;
             }
+            if (staleFeed != null) {
+                return staleFeed;
+            }
+            throw lastErr != null ? lastErr : new IOException("Feed PBH indisponível");
         }
 
         private WebResourceResponse handlePbhRealtime(Uri uri) {
@@ -951,20 +1022,16 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 String rawFeed = fetchPbhRealtimeFeed(isSup);
-                JSONArray arr = new JSONArray(rawFeed);
+                String trimmedFeed = rawFeed.trim();
+                JSONArray arr = trimmedFeed.startsWith("[")
+                    ? new JSONArray(trimmedFeed)
+                    : parsePbhCsvToJsonArray(trimmedFeed);
+                long nowMs = System.currentTimeMillis();
                 Map<String, JSONObject> byVehicle = new HashMap<>();
+                Set<String> globalActiveIds = new HashSet<>();
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject item = arr.optJSONObject(i);
                     if (item == null) continue;
-                    String nlRaw = item.optString("NL", "").trim().toUpperCase(Locale.ROOT);
-                    String nlStripped = nlRaw;
-                    try {
-                        if (nlRaw.matches("\\d+")) {
-                            nlStripped = String.valueOf(Integer.parseInt(nlRaw));
-                        }
-                    } catch (NumberFormatException ignored) {
-                    }
-                    if (!targetNls.contains(nlRaw) && !targetNls.contains(nlStripped)) continue;
 
                     double lat = item.optDouble("LT", Double.NaN);
                     double lon = item.optDouble("LG", Double.NaN);
@@ -979,9 +1046,23 @@ public class MainActivity extends AppCompatActivity {
                         if (!"1".equals(sv) && !"2".equals(sv) && !(sv.isEmpty() && speed >= 5.0)) continue;
                     }
 
-                    String id = item.optString("NV", "").trim();
                     String hr = item.optString("HR", "").trim();
+                    if (!isFreshPbhHr(hr, nowMs)) continue;
+
+                    String id = item.optString("NV", "").trim();
                     String key = !id.isEmpty() ? id : String.format(Locale.US, "%.5f,%.5f", lat, lon);
+                    globalActiveIds.add(key);
+
+                    String nlRaw = item.optString("NL", "").trim().toUpperCase(Locale.ROOT);
+                    String nlStripped = nlRaw;
+                    try {
+                        if (nlRaw.matches("\\d+")) {
+                            nlStripped = String.valueOf(Integer.parseInt(nlRaw));
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (!targetNls.contains(nlRaw) && !targetNls.contains(nlStripped)) continue;
+
                     JSONObject prev = byVehicle.get(key);
                     if (prev == null || hr.compareTo(prev.optString("hr", "")) >= 0) {
                         JSONObject v = new JSONObject();
@@ -999,9 +1080,20 @@ public class MainActivity extends AppCompatActivity {
                     vehicles.put(v);
                 }
 
+                int globalFreshActive = globalActiveIds.size();
+                java.util.Calendar bhCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+                bhCal.setTimeInMillis(nowMs - 3L * 3600L * 1000L);
+                int bhHour = bhCal.get(java.util.Calendar.HOUR_OF_DAY);
+                boolean degraded = !isSup && vehicles.length() == 0 && bhHour >= 6 && bhHour <= 22 && globalFreshActive < 25;
+
                 JSONObject out = new JSONObject();
                 out.put("available", true);
                 out.put("source", "PBH / SUMOB Tempo Real");
+                out.put("fleet_active", globalFreshActive);
+                out.put("degraded", degraded);
+                if (degraded) {
+                    out.put("notice", "Central de GPS da PBH com instabilidade momentânea (poucos ônibus transmitindo sinal agora).");
+                }
                 out.put("vehicles", vehicles);
                 return jsonResponse(out.toString());
             } catch (Exception e) {

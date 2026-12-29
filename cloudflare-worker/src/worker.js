@@ -949,6 +949,148 @@ async function fetchCachedJson(origin, internalKey, upstreamUrl, ttlSeconds, tim
   });
 }
 
+function parsePbhCsvToArray(csvText) {
+  const lines = String(csvText || "").split(/\r?\n/);
+  let headers = null;
+  const rows = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    const cols = line.split(";");
+    if (!headers) {
+      headers = cols.map((h) => h.trim().toUpperCase());
+      continue;
+    }
+    if (cols.length < 7) continue;
+    const rec = {};
+    for (let j = 0; j < headers.length && j < cols.length; j++) {
+      const k = headers[j];
+      let val = cols[j].trim();
+      if (k === "LT" || k === "LG" || k === "VL") {
+        val = val.replace(",", ".");
+      }
+      rec[k] = val;
+    }
+    rows.push(rec);
+  }
+  return rows;
+}
+
+async function fetchPbhFeedCached(origin, isSup, timeoutMs, ctx) {
+  const internalKey = isSup ? "/__internal/pbh_feed_sc_v5" : "/__internal/pbh_feed_c_v5";
+  const staleKey = `${internalKey}:stale`;
+  const ttlSeconds = 20;
+  const staleTtl = 180;
+
+  const memHit = memCacheGet(internalKey);
+  if (memHit) return memHit;
+
+  const existing = IN_FLIGHT_UPSTREAM.get(internalKey);
+  if (existing) return existing;
+
+  const csvUrl = isSup
+    ? "https://temporeal.pbh.gov.br/?param=SC"
+    : "https://temporeal.pbh.gov.br/?param=C";
+  const jsonUrl = isSup
+    ? "https://temporeal.pbh.gov.br/?param=SD"
+    : "https://temporeal.pbh.gov.br/?param=D";
+
+  const promise = (async () => {
+    const cache = caches.default;
+    const key = makeEdgeCacheKey(origin, internalKey);
+    try {
+      const hit = await cache.match(key);
+      if (hit) {
+        const parsedHit = await hit.json();
+        memCacheSet(internalKey, parsedHit, ttlSeconds);
+        memCacheSet(staleKey, parsedHit, staleTtl);
+        return parsedHit;
+      }
+    } catch {
+      // ignore
+    }
+
+    let parsed = null;
+    let lastErr = null;
+
+    // 1. Endpoint leve ?param=C / ?param=SC (CSV com apenas a última posição de cada veículo)
+    try {
+      const res = await fetch(csvUrl, {
+        headers: {
+          "User-Agent": "MeuBusaoBH/2.5 (CloudflareEdgeCache)",
+          Accept: "text/csv, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+        cf: { cacheTtl: ttlSeconds, cacheEverything: true },
+      });
+      if (!res.ok) throw new Error(`CSV HTTP ${res.status}`);
+      const text = await res.text();
+      const rows = parsePbhCsvToArray(text);
+      if (rows.length > 0) {
+        parsed = rows;
+      } else {
+        throw new Error("CSV vazio");
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+
+    // 2. Fallback automático para ?param=D / ?param=SD (JSON)
+    if (!parsed) {
+      try {
+        const res = await fetch(jsonUrl, {
+          headers: {
+            "User-Agent": "MeuBusaoBH/2.5 (CloudflareEdgeCache)",
+            Accept: "application/json, text/plain, */*",
+          },
+          signal: AbortSignal.timeout(9500),
+          cf: { cacheTtl: ttlSeconds, cacheEverything: true },
+        });
+        if (!res.ok) throw new Error(`JSON HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          parsed = data;
+        } else {
+          throw new Error("JSON inválido");
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    if (!parsed) {
+      const stale = memCacheGet(staleKey);
+      if (stale) return stale;
+      throw lastErr || new Error("Feed PBH indisponível");
+    }
+
+    memCacheSet(internalKey, parsed, ttlSeconds);
+    memCacheSet(staleKey, parsed, staleTtl);
+    try {
+      const toStore = new Response(JSON.stringify(parsed), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+        },
+      });
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(cache.put(key, toStore));
+      }
+    } catch {
+      // ignore
+    }
+    return parsed;
+  })();
+
+  IN_FLIGHT_UPSTREAM.set(internalKey, promise);
+  return promise.finally(() => {
+    if (IN_FLIGHT_UPSTREAM.get(internalKey) === promise) {
+      IN_FLIGHT_UPSTREAM.delete(internalKey);
+    }
+  });
+}
+
 async function handlePbhRealtimeProxy(url, ctx) {
   const shortName = cleanCode(url.searchParams.get("linha"), 16);
   const isSup = url.searchParams.get("suplementar") === "1";
@@ -956,7 +1098,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
     return jsonResp({ available: false, vehicles: [], reason: "Linha não informada." }, 400);
   }
 
-  const rtMemKey = `rt4:${shortName}:${isSup ? "1" : "0"}`;
+  const rtMemKey = `rt5:${shortName}:${isSup ? "1" : "0"}`;
   const memHit = memCacheGet(rtMemKey);
   if (memHit) {
     return jsonResp(memHit, 200, {
@@ -968,7 +1110,7 @@ async function handlePbhRealtimeProxy(url, ctx) {
   const cache = caches.default;
   const lineCacheKey = makeEdgeCacheKey(
     url.origin,
-    `/v2/realtime?v=4&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
+    `/v2/realtime?v=5&linha=${encodeURIComponent(shortName)}&suplementar=${isSup ? "1" : "0"}`
   );
   try {
     const cached = await cache.match(lineCacheKey);
@@ -1003,27 +1145,14 @@ async function handlePbhRealtimeProxy(url, ctx) {
       targetNls.add(strippedShort);
     }
 
-    const feedUrl = isSup
-      ? "https://temporeal.pbh.gov.br/?param=SD"
-      : "https://temporeal.pbh.gov.br/?param=D";
-    const feed = await fetchCachedJson(
-      url.origin,
-      isSup ? "/__internal/pbh_feed_sd_v4" : "/__internal/pbh_feed_d_v4",
-      feedUrl,
-      20,
-      9500,
-      ctx
-    );
+    const feed = await fetchPbhFeedCached(url.origin, isSup, 7000, ctx);
 
     const nowMs = Date.now();
     // Deduplica por veículo (NV), mantendo sempre a posição mais recente (maior HR)
     const byVehicle = new Map();
-    if (Array.isArray(feed) && targetNls.size > 0) {
+    const globalActiveIds = new Set();
+    if (Array.isArray(feed)) {
       for (const item of feed) {
-        const nlRaw = String(item.NL || "").trim().toUpperCase();
-        const nlStripped = /^\d+$/.test(nlRaw) ? String(parseInt(nlRaw, 10)) : nlRaw;
-        if (!targetNls.has(nlRaw) && !targetNls.has(nlStripped)) continue;
-
         const lat = Number(item.LT);
         const lon = Number(item.LG);
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
@@ -1043,6 +1172,13 @@ async function handlePbhRealtimeProxy(url, ctx) {
 
         const id = String(item.NV || "").trim();
         const key = id || `${lat.toFixed(5)},${lon.toFixed(5)}`;
+        globalActiveIds.add(key);
+
+        if (targetNls.size === 0) continue;
+        const nlRaw = String(item.NL || "").trim().toUpperCase();
+        const nlStripped = /^\d+$/.test(nlRaw) ? String(parseInt(nlRaw, 10)) : nlRaw;
+        if (!targetNls.has(nlRaw) && !targetNls.has(nlStripped)) continue;
+
         const prev = byVehicle.get(key);
         if (!prev || hr >= prev.hr) {
           byVehicle.set(key, {
@@ -1057,13 +1193,22 @@ async function handlePbhRealtimeProxy(url, ctx) {
       }
     }
     const vehicles = Array.from(byVehicle.values());
+    const globalFreshActive = globalActiveIds.size;
+    const bhHour = new Date(nowMs - 3 * 3600 * 1000).getUTCHours();
+    const degraded = !isSup && vehicles.length === 0 && bhHour >= 6 && bhHour <= 22 && globalFreshActive < 25;
 
     const payload = {
       available: true,
       source: "PBH / SUMOB Tempo Real (Cache Borda 20s)",
       mapped_nls: Array.from(targetNls),
+      fleet_active: globalFreshActive,
+      degraded,
       vehicles,
     };
+    if (degraded) {
+      payload.notice =
+        "Central de GPS da PBH com instabilidade momentânea (poucos ônibus transmitindo sinal agora).";
+    }
     memCacheSet(rtMemKey, payload, 20);
 
     const resp = jsonResp(payload, 200, {
