@@ -6,9 +6,21 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src 'self' https://appassets.androidplatform.net https://maps.googleapis.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://googleads.g.doubleclick.net https://*.doubleclick.net https://*.adtrafficquality.google https://fundingchoicesmessages.google.com 'unsafe-inline'; style-src 'self' https://appassets.androidplatform.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://appassets.androidplatform.net data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://maps.googleapis.com https://maps.gstatic.com https://*.gstatic.com https://*.ggpht.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://googleads.g.doubleclick.net https://*.doubleclick.net https://*.adtrafficquality.google; frame-src https://maps.google.com https://www.google.com https://googleads.g.doubleclick.net https://*.doubleclick.net https://tpc.googlesyndication.com https://*.googlesyndication.com https://*.adtrafficquality.google https://fundingchoicesmessages.google.com; connect-src 'self' https://appassets.androidplatform.net https://meubusao.app https://api.meubusao.app https://tircsis.github.io https://*.workers.dev https://nominatim.openstreetmap.org https://temporeal.pbh.gov.br https://dados.pbh.gov.br https://maps.googleapis.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.adtrafficquality.google https://fundingchoicesmessages.google.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="theme-color" content="#0B3D60" />
   <meta name="google-adsense-account" content="ca-pub-9195249549051056" />
-  <meta name="description" content="Meu Busão — Consulte o quadro de horários, próximo ônibus em tempo real, relatos dos passageiros, notícias oficiais, itinerário completo e trajeto no Google Maps." />
-  <title>Meu Busão — Horários, Rotas e Relatos em Tempo Real</title>
+  <meta name="description" content="Consulte horários oficiais de ônibus, itinerários, pontos no mapa, planejamento de rotas e GPS em tempo real em 22 cidades de 9 estados: BH, SP, RJ, Salvador, Fortaleza, Curitiba, Porto Alegre e mais." />
+  <title>Meu Busão — Horários de Ônibus, Itinerários, Rotas e GPS em 22 Cidades</title>
   <link rel="canonical" href="https://meubusao.app/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:site_name" content="Meu Busão" />
+  <meta property="og:title" content="Meu Busão — Horários de Ônibus, Itinerários, Rotas e GPS em 22 Cidades" />
+  <meta property="og:description" content="Consulte horários oficiais de ônibus, itinerários, pontos no mapa, planejamento de rotas e GPS em tempo real em 22 cidades de 9 estados: BH, SP, RJ, Salvador, Fortaleza, Curitiba, Porto Alegre e mais." />
+  <meta property="og:url" content="https://meubusao.app/" />
+  <meta property="og:image" content="https://meubusao.app/og-cover.jpg" />
+  <meta property="og:image:alt" content="Mapa de cobertura do Meu Busão em 22 cidades e 9 estados" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Meu Busão — Horários de Ônibus, Itinerários, Rotas e GPS em 22 Cidades" />
+  <meta name="twitter:description" content="Consulte horários oficiais de ônibus, itinerários, pontos no mapa, planejamento de rotas e GPS em tempo real em 22 cidades de 9 estados: BH, SP, RJ, Salvador, Fortaleza, Curitiba, Porto Alegre e mais." />
+  <meta name="twitter:image" content="https://meubusao.app/og-cover.jpg" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -16,6 +28,39 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="./styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "Meu Busão",
+        "url": "https://meubusao.app/",
+        "logo": "https://meubusao.app/icon.svg"
+      },
+      {
+        "@type": "WebSite",
+        "name": "Meu Busão",
+        "url": "https://meubusao.app/",
+        "inLanguage": "pt-BR"
+      },
+      {
+        "@type": "WebApplication",
+        "name": "Meu Busão",
+        "url": "https://meubusao.app/",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Web, Android",
+        "inLanguage": "pt-BR",
+        "description": "Consulte horários oficiais de ônibus, itinerários, pontos no mapa, planejamento de rotas e GPS em tempo real em 22 cidades de 9 estados do Brasil.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <div class="app-shell">

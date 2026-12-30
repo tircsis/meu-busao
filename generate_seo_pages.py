@@ -32,6 +32,7 @@ DIST_DIR = os.path.join(BASE_DIR, "dist")
 REGISTRY_FALLBACK = os.path.join(BASE_DIR, "cities", "registry.json")
 
 SITE_ORIGIN = "https://meubusao.app"
+OG_IMAGE_URL = f"{SITE_ORIGIN}/og-cover.jpg"
 ADSENSE_CLIENT = "ca-pub-9195249549051056"
 ADSENSE_SLOT = "9505622092"
 PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=br.com.meubusao.bh"
@@ -54,8 +55,8 @@ CITY_GUIDE_MAP: dict[str, str] = {
     "ipatinga": "guias/cidades-mineiras.html",
     "sp": "guias/sao-paulo.html",
     "campinas": "guias/sao-paulo.html",
-    "ssa": "guias/nordeste.html",
-    "for": "guias/nordeste.html",
+    "ssa": "guias/salvador.html",
+    "for": "guias/fortaleza.html",
     "mcz": "guias/nordeste.html",
     "slz": "guias/nordeste.html",
     "niteroi": "guias/rio-de-janeiro.html",
@@ -323,7 +324,7 @@ def render_line_page(
     slug: str,
     neighbors: list[dict[str, str]],
     today_iso: str,
-) -> tuple[str, bool]:
+) -> tuple[str, bool, bool]:
     cid = city["id"]
     city_name = str(city.get("name") or cid)
     uf = str(city.get("state") or "").upper()
@@ -441,7 +442,10 @@ def render_line_page(
 
     # Quality gate rigoroso: exige pelo menos 1 saída real OU 3 ruas/paradas reais
     if total_departures < 1 and len(all_unique_streets) < 3:
-        return "", False
+        return "", False, True
+
+    # Guarda contra thin content: 0 horários programados E < 5 ruas/paradas => noindex + fora do sitemap
+    is_thin = total_departures == 0 and max(len(all_unique_streets), max_stops) < 5
 
     # Direção principal (com mais saídas úteis ou mais saídas totais)
     primary = max(parsed_dirs, key=lambda x: (len(x["util"]), x["total_deps"], len(x["streets"]))) if parsed_dirs else None
@@ -470,19 +474,28 @@ def render_line_page(
     elif len(all_unique_streets) > 0:
         kpis.append(("Vias no itinerário", str(len(all_unique_streets))))
 
-    # Meta title & description únicos
-    title_core = truncate_text(long_name, 42)
-    page_title = f"Horário do Ônibus {short_name} ({title_core}) — {city_name} | Meu Busão"
+    # Meta title & description otimizados para CTR
+    page_title = f"Linha {short_name} ({city_name}) — Horários, Itinerário e Pontos | Meu Busão"
+    if len(page_title) > 75:
+        page_title = f"Linha {short_name} ({city_name}) — Horários e Pontos | Meu Busão"
+    count_bits = []
+    if total_departures > 0:
+        count_bits.append(f"{total_departures} horários")
+    if max_stops > 0:
+        count_bits.append(f"{max_stops} paradas")
+    elif len(all_unique_streets) > 0:
+        count_bits.append(f"{len(all_unique_streets)} vias")
+    counts_txt = " e ".join(count_bits)
+    fare_bit = f" • Tarifa ref. {fare_str}" if fare_str else ""
     if first_util and last_util:
         meta_desc = (
-            f"Consulte horários da linha {short_name} ({long_name}) em {city_name}/{uf}. "
-            f"Saídas em dia útil das {first_util} às {last_util}"
-            f"{f' (tarifa {fare_str})' if fare_str else ''}, sábado, domingo e itinerário completo."
+            f"Linha {short_name} ({long_name}) em {city_name}/{uf}: saídas úteis das {first_util} às {last_util}"
+            f"{f' ({counts_txt})' if counts_txt else ''}{fare_bit}. Veja itinerário e pontos no Meu Busão."
         )
     else:
         meta_desc = (
-            f"Veja o itinerário com {len(all_unique_streets)} vias e informações oficiais da linha {short_name} "
-            f"({long_name}) em {city_name}/{uf} ({agency}). Consulte pontos e mapa no Meu Busão."
+            f"Linha {short_name} ({long_name}) em {city_name}/{uf} ({agency})"
+            f"{f': {counts_txt}' if counts_txt else ''}{fare_bit}. Consulte itinerário, pontos e mapa no Meu Busão."
         )
     meta_desc = truncate_text(meta_desc, 160)
 
@@ -711,22 +724,28 @@ def render_line_page(
         meta_pills.append('<span class="seo-live-pill">GPS ao vivo disponível</span>')
 
     kicker = "GPS ao Vivo • Horários Oficiais" if has_live_gps else f"Horários Oficiais • {uf}"
+    robots_tag = '\n  <meta name="robots" content="noindex, follow" />' if is_thin else ""
 
     doc = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0B3D60" />
+  <meta name="theme-color" content="#0B3D60" />{robots_tag}
   <meta name="description" content="{esc(meta_desc)}" />
   <title>{esc(page_title)}</title>
   <link rel="canonical" href="{esc(canonical)}" />
   <meta property="og:type" content="article" />
+  <meta property="og:locale" content="pt_BR" />
   <meta property="og:title" content="{esc(page_title)}" />
   <meta property="og:description" content="{esc(meta_desc)}" />
   <meta property="og:url" content="{esc(canonical)}" />
   <meta property="og:site_name" content="Meu Busão" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="{esc(OG_IMAGE_URL)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{esc(page_title)}" />
+  <meta name="twitter:description" content="{esc(meta_desc)}" />
+  <meta name="twitter:image" content="{esc(OG_IMAGE_URL)}" />
   <link rel="icon" type="image/svg+xml" href="../../icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -797,7 +816,7 @@ def render_line_page(
 </body>
 </html>
 """
-    return doc, True
+    return doc, True, is_thin
 
 
 def render_city_hub(
@@ -870,10 +889,16 @@ def render_city_hub(
   <title>{esc(page_title)}</title>
   <link rel="canonical" href="{esc(canonical)}" />
   <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
   <meta property="og:title" content="{esc(page_title)}" />
   <meta property="og:description" content="{esc(meta_desc)}" />
   <meta property="og:url" content="{esc(canonical)}" />
   <meta property="og:site_name" content="Meu Busão" />
+  <meta property="og:image" content="{esc(OG_IMAGE_URL)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{esc(page_title)}" />
+  <meta name="twitter:description" content="{esc(meta_desc)}" />
+  <meta name="twitter:image" content="{esc(OG_IMAGE_URL)}" />
   <link rel="icon" type="image/svg+xml" href="../../icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -968,7 +993,7 @@ def render_master_hub(city_summaries: list[dict[str, Any]], total_pages: int, to
     page_title = "Catálogo de Linhas e Horários de Ônibus por Cidade — Meu Busão"
     meta_desc = truncate_text(
         f"Consulte {total_pages} páginas de linhas de ônibus em {len(city_summaries)} localidades brasileiras "
-        f"(MG, RJ, PR e RS): horários, itinerários, tarifas e GPS ao vivo.",
+        f"(MG, SP, RJ, BA, CE, AL, MA, PR e RS): horários, itinerários, tarifas e GPS ao vivo.",
         160,
     )
     ld_data = {
@@ -1004,10 +1029,16 @@ def render_master_hub(city_summaries: list[dict[str, Any]], total_pages: int, to
   <title>{esc(page_title)}</title>
   <link rel="canonical" href="{esc(canonical)}" />
   <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
   <meta property="og:title" content="{esc(page_title)}" />
   <meta property="og:description" content="{esc(meta_desc)}" />
   <meta property="og:url" content="{esc(canonical)}" />
   <meta property="og:site_name" content="Meu Busão" />
+  <meta property="og:image" content="{esc(OG_IMAGE_URL)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{esc(page_title)}" />
+  <meta name="twitter:description" content="{esc(meta_desc)}" />
+  <meta name="twitter:image" content="{esc(OG_IMAGE_URL)}" />
   <link rel="icon" type="image/svg+xml" href="../icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1061,9 +1092,34 @@ def render_master_hub(city_summaries: list[dict[str, Any]], total_pages: int, to
 """
 
 
-def write_sitemap(extra_urls: list[tuple[str, str, str]], today_iso: str) -> int:
-    core_urls: list[tuple[str, str, str, str]] = []
+def _write_urlset(out_path: str, entries: list[tuple[str, str, str, str]]) -> int:
     seen: set[str] = set()
+    lines_xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for loc, lastmod, changefreq, priority in entries:
+        if not loc or loc in seen:
+            continue
+        seen.add(loc)
+        lines_xml.append(
+            f"  <url>\n    <loc>{esc(loc)}</loc>\n    <lastmod>{esc(lastmod)}</lastmod>\n"
+            f"    <changefreq>{esc(changefreq)}</changefreq>\n    <priority>{esc(priority)}</priority>\n  </url>"
+        )
+    lines_xml.append("</urlset>\n")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines_xml))
+    return len(seen)
+
+
+def write_sitemap_index(
+    core_extra_urls: list[tuple[str, str, str]],
+    city_line_urls: dict[str, list[tuple[str, str, str]]],
+    today_iso: str,
+) -> tuple[int, int]:
+    sitemaps_dir = os.path.join(DIST_DIR, "sitemaps")
+    if os.path.exists(sitemaps_dir):
+        shutil.rmtree(sitemaps_dir)
+    os.makedirs(sitemaps_dir, exist_ok=True)
+
+    core_entries: list[tuple[str, str, str, str]] = []
     public_sitemap = os.path.join(PUBLIC_DIR, "sitemap.xml")
     if os.path.exists(public_sitemap):
         tree = ET.parse(public_sitemap)
@@ -1071,35 +1127,39 @@ def write_sitemap(extra_urls: list[tuple[str, str, str]], today_iso: str) -> int
         ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
         for url_el in root.findall("sm:url", ns):
             loc = (url_el.findtext("sm:loc", default="", namespaces=ns) or "").strip()
-            if not loc or loc in seen:
+            if not loc:
                 continue
             lastmod = (url_el.findtext("sm:lastmod", default=today_iso, namespaces=ns) or today_iso).strip()
             changefreq = (url_el.findtext("sm:changefreq", default="weekly", namespaces=ns) or "weekly").strip()
             priority = (url_el.findtext("sm:priority", default="0.8", namespaces=ns) or "0.8").strip()
-            core_urls.append((loc, lastmod, changefreq, priority))
-            seen.add(loc)
+            core_entries.append((loc, lastmod, changefreq, priority))
 
-    lines_xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
-    for loc, lastmod, changefreq, priority in core_urls:
-        lines_xml.append(
-            f"  <url>\n    <loc>{esc(loc)}</loc>\n    <lastmod>{esc(lastmod)}</lastmod>\n"
-            f"    <changefreq>{esc(changefreq)}</changefreq>\n    <priority>{esc(priority)}</priority>\n  </url>"
-        )
+    for loc, changefreq, priority in core_extra_urls:
+        core_entries.append((loc, today_iso, changefreq, priority))
 
-    for loc, changefreq, priority in extra_urls:
-        if loc in seen:
+    total_urls = _write_urlset(os.path.join(sitemaps_dir, "core.xml"), core_entries)
+    child_sitemaps = [f"{SITE_ORIGIN}/sitemaps/core.xml"]
+
+    for cid in sorted(city_line_urls.keys()):
+        entries = [(loc, today_iso, cf, pr) for loc, cf, pr in city_line_urls[cid]]
+        if not entries:
             continue
-        seen.add(loc)
-        lines_xml.append(
-            f"  <url>\n    <loc>{esc(loc)}</loc>\n    <lastmod>{esc(today_iso)}</lastmod>\n"
-            f"    <changefreq>{esc(changefreq)}</changefreq>\n    <priority>{esc(priority)}</priority>\n  </url>"
-        )
+        fname = f"linhas-{cid}.xml"
+        total_urls += _write_urlset(os.path.join(sitemaps_dir, fname), entries)
+        child_sitemaps.append(f"{SITE_ORIGIN}/sitemaps/{fname}")
 
-    lines_xml.append("</urlset>\n")
-    out_path = os.path.join(DIST_DIR, "sitemap.xml")
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines_xml))
-    return len(seen)
+    idx_lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+    for sm_loc in child_sitemaps:
+        idx_lines.append(
+            f"  <sitemap>\n    <loc>{esc(sm_loc)}</loc>\n    <lastmod>{esc(today_iso)}</lastmod>\n  </sitemap>"
+        )
+    idx_lines.append("</sitemapindex>\n")
+    with open(os.path.join(DIST_DIR, "sitemap.xml"), "w", encoding="utf-8") as f:
+        f.write("\n".join(idx_lines))
+    return total_urls, len(child_sitemaps)
 
 
 def generate_seo_pages() -> None:
@@ -1115,10 +1175,12 @@ def generate_seo_pages() -> None:
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     active_cities = load_active_cities()
 
-    sitemap_extras: list[tuple[str, str, str]] = [(f"{SITE_ORIGIN}/linhas/", "weekly", "0.9")]
+    core_sitemap_extras: list[tuple[str, str, str]] = [(f"{SITE_ORIGIN}/linhas/", "weekly", "0.9")]
+    city_sitemap_urls: dict[str, list[tuple[str, str, str]]] = {}
     city_summaries: list[dict[str, Any]] = []
     grand_generated = 0
     grand_skipped = 0
+    grand_thin = 0
 
     print("=== Gerando catálogo programático SEO (/linhas/) ===")
     for city in active_cities:
@@ -1235,7 +1297,7 @@ def generate_seo_pages() -> None:
                     nb = gen_only[(pos + offset) % len(gen_only)]
                     neighbors.append(nb)
 
-            html_doc, ok = render_line_page(city, rec["meta"], detail, rec["slug"], neighbors, today_iso)
+            html_doc, ok, is_thin = render_line_page(city, rec["meta"], detail, rec["slug"], neighbors, today_iso)
             if not ok:
                 info["has_detail"] = "0"
                 info["href"] = f"../../?cidade={urllib.parse.quote(cid)}&linha={urllib.parse.quote(rec['short_name'])}"
@@ -1247,13 +1309,18 @@ def generate_seo_pages() -> None:
             with open(out_file, "w", encoding="utf-8") as f:
                 f.write(html_doc)
             generated_for_city.append(info)
-            sitemap_extras.append((f"{SITE_ORIGIN}/linhas/{cid}/{rec['slug']}.html", "weekly", "0.65"))
+            if is_thin:
+                grand_thin += 1
+            else:
+                city_sitemap_urls.setdefault(cid, []).append(
+                    (f"{SITE_ORIGIN}/linhas/{cid}/{rec['slug']}.html", "weekly", "0.65")
+                )
 
         # Renderiza hub da cidade
         hub_html = render_city_hub(city, link_infos, today_iso)
         with open(os.path.join(city_out_dir, "index.html"), "w", encoding="utf-8") as f:
             f.write(hub_html)
-        sitemap_extras.append((f"{SITE_ORIGIN}/linhas/{cid}/", "weekly", "0.8"))
+        core_sitemap_extras.append((f"{SITE_ORIGIN}/linhas/{cid}/", "weekly", "0.8"))
 
         gen_cnt = len(generated_for_city)
         grand_generated += gen_cnt
@@ -1276,12 +1343,13 @@ def generate_seo_pages() -> None:
     with open(os.path.join(linhas_root, "index.html"), "w", encoding="utf-8") as f:
         f.write(master_html)
 
-    # Sitemap expandido em dist/sitemap.xml
-    total_urls = write_sitemap(sitemap_extras, today_iso)
+    # Sitemap Index em dist/sitemap.xml + sitemaps/core.xml + sitemaps/linhas-<cid>.xml
+    total_urls, total_sitemaps = write_sitemap_index(core_sitemap_extras, city_sitemap_urls, today_iso)
     elapsed = time.time() - t0
     print(
         f"=== SEO concluído em {elapsed:.2f}s | {len(city_summaries)} cidades | "
-        f"{grand_generated} páginas de linhas | {grand_skipped} puladas | {total_urls} URLs no sitemap.xml ==="
+        f"{grand_generated} páginas ({grand_thin} noindex/thin) | {grand_skipped} puladas | "
+        f"{total_urls} URLs em {total_sitemaps} sitemaps ==="
     )
 
 
