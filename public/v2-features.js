@@ -464,6 +464,35 @@
   async function loadCitiesRegistry(isStaticMode, fetchStaticJSON) {
     try {
       if (isStaticMode) {
+        const isNativePackaged =
+          location.protocol === "file:" ||
+          location.hostname === "appassets.androidplatform.net";
+        if (isNativePackaged) {
+          const cacheKey = "meubusao_remote_cities_registry_v1";
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 2200);
+            const r = await fetch("https://meubusao.app/data/cities.json", {
+              signal: ctrl.signal,
+              cache: "no-store",
+            });
+            clearTimeout(timer);
+            if (r.ok) {
+              const remoteData = await r.json();
+              if (remoteData && Array.isArray(remoteData.cities) && remoteData.cities.length > 0) {
+                try { localStorage.setItem(cacheKey, JSON.stringify(remoteData)); } catch {}
+                return remoteData;
+              }
+            }
+          } catch {
+            try {
+              const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+              if (cached && Array.isArray(cached.cities) && cached.cities.length > 0) {
+                return cached;
+              }
+            } catch {}
+          }
+        }
         return await fetchStaticJSON("cities.json");
       }
       const res = await fetch("./api/v2/cities");

@@ -783,6 +783,45 @@ MG_CITY_NEWS_META = {
             },
         ],
     },
+    "uberlandia": {
+        "source_name": "SETTRAN / Prefeitura de Uberlândia",
+        "source_url": "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/",
+        "fallback": [
+            {
+                "id": "udi-sit-horarios",
+                "title": "SIT Uberlândia — Linhas, terminais e horários do transporte coletivo",
+                "summary": "Consulte quadros horários, itinerários e informações dos 8 terminais integrados gerenciados pela SETTRAN.",
+                "published_at": "2026-12-30T08:00:00-03:00",
+                "published_label": "SETTRAN / UDI",
+                "source": "SETTRAN / Uberlândia",
+                "url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/transporte-publico/",
+                "urgent": False,
+                "category": "Linhas & Horários",
+            },
+            {
+                "id": "udi-integracao-temporal",
+                "title": "Integração Temporal de 60 minutos e Cartão SIT em Uberlândia",
+                "summary": "Com o Cartão SIT, é possível realizar conexões em pontos autorizados dentro de 60 minutos com uma única tarifa.",
+                "published_at": "2026-12-28T08:00:00-03:00",
+                "published_label": "SETTRAN / UDI",
+                "source": "SETTRAN / Uberlândia",
+                "url": "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/",
+                "urgent": False,
+                "category": "Tarifa & Cartão",
+            },
+            {
+                "id": "udi-ouvidoria-118",
+                "title": "Ouvidoria e canal 118 para sugestões e reclamações sobre ônibus",
+                "summary": "Registre ocorrências sobre horários, frota e pontos de parada diretamente na Prefeitura de Uberlândia.",
+                "published_at": "2026-12-26T08:00:00-03:00",
+                "published_label": "Ouvidoria UDI",
+                "source": "SETTRAN / Uberlândia",
+                "url": "https://www.uberlandia.mg.gov.br/ouvidoria/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
     "uberaba": {
         "source_name": "SETR / Prefeitura de Uberaba",
         "source_url": "https://www.uberaba.mg.gov.br/portal/noticias",
@@ -1192,6 +1231,18 @@ def fetch_official_news(city_id: str = "bh"):
         elif city_key == "montesclaros":
             items = scrape_moc_portal_news(timeout=8)
             live = bool(items)
+        elif city_key == "uberlandia":
+            items = scrape_google_news_rss(
+                query="site:uberlandia.mg.gov.br (onibus OR transporte OR transito OR SETTRAN OR SIT OR tarifa OR mobilidade OR interdicao)",
+                source_label="SETTRAN / Pref. Uberlândia",
+                id_prefix="udi",
+                required_keywords=("onibus", "transporte", "transito", "settran", "sit", "tarifa", "mobilidade", "interdi", "desvio", "linha", "terminal"),
+                min_year=2025,
+                strip_suffixes=(" - Portal da Prefeitura de Uberlândia", " – Portal da Prefeitura de Uberlândia", " - Prefeitura de Uberlândia"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
         elif city_key == "uberaba":
             items = scrape_google_news_rss(
                 query="site:uberaba.mg.gov.br (onibus OR transporte OR transito OR BRT OR vetor OR mobilidade OR interdicao)",
@@ -1309,7 +1360,7 @@ def fetch_official_news(city_id: str = "bh"):
 
 if __name__ == "__main__":
     for cid in (
-        "bh", "rmbh", "contagem", "juizdefora", "betim", "montesclaros",
+        "bh", "rmbh", "contagem", "juizdefora", "uberlandia", "betim", "montesclaros",
         "uberaba", "governadorvaladares", "divinopolis", "setelagoas", "ipatinga",
         "poa", "cwb", "rj",
     ):

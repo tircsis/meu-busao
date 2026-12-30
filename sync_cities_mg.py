@@ -28,11 +28,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections import defaultdict
 
 from fetch_official_news import fetch_official_news
@@ -68,6 +71,16 @@ GTFS_CITIES = {
         "fare": 0.0,
         "default_color": "155E75",
         "city_label": "Juiz de Fora",
+    },
+    "uberlandia": {
+        "nested_zip_url": "https://georedus-prod-public-sa-east-1.s3.sa-east-1.amazonaws.com/data_download/cem/gtfs/GTFS.zip",
+        "nested_member_match": "uberl",
+        "agency_name": "SETTRAN / SIT Uberlândia",
+        "portal_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/transporte-publico/",
+        "fare": 5.70,
+        "default_color": "0F5C91",
+        "city_label": "Uberlândia",
+        "clean_cittati": True,
     },
     "rmbh": {
         "url": "https://servicos.cittati.com.br/GTFS_PLATAFORMA/SINTRAM/GTFS_SINTRAM.zip",
@@ -245,6 +258,122 @@ def download_with_cache(city_id: str, url: str, force: bool = False, max_age_sec
         raise
 
 
+def _http_range_get(url: str, start: int, end: int, timeout: int = 60) -> bytes:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": UA,
+            "Range": f"bytes={start}-{end}",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def download_nested_zip_via_range(
+    city_id: str,
+    outer_url: str,
+    member_match: str,
+    force: bool = False,
+    max_age_sec: int = 43200,
+) -> str:
+    """Extrai um ZIP interno de um arquivo ZIP remoto no S3 via HTTP Range (sem baixar o arquivo inteiro)."""
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    zip_path = os.path.join(CACHE_DIR, f"{city_id}_gtfs.zip")
+    if not force and os.path.exists(zip_path):
+        age = time.time() - os.path.getmtime(zip_path)
+        if age < max_age_sec and os.path.getsize(zip_path) > 10000 and zipfile.is_zipfile(zip_path):
+            return zip_path
+
+    tmp_zip = zip_path + ".part"
+    try:
+        head_req = urllib.request.Request(outer_url, method="HEAD", headers={"User-Agent": UA})
+        with urllib.request.urlopen(head_req, timeout=20) as resp:
+            total_len = int(resp.headers.get("Content-Length") or "0")
+        if total_len <= 22:
+            raise RuntimeError(f"Content-Length inválido para {outer_url}: {total_len}")
+
+        tail_len = min(65536, total_len)
+        tail_start = total_len - tail_len
+        tail = _http_range_get(outer_url, tail_start, total_len - 1, timeout=30)
+        eocd_pos = tail.rfind(b"PK\x05\x06")
+        if eocd_pos == -1 or eocd_pos + 22 > len(tail):
+            raise RuntimeError("Assinatura EOCD não encontrada no ZIP remoto.")
+
+        cd_size, cd_offset = struct.unpack_from("<II", tail, eocd_pos + 12)
+        if cd_offset >= tail_start and (cd_offset - tail_start + cd_size) <= len(tail):
+            cd_buf = tail[cd_offset - tail_start : cd_offset - tail_start + cd_size]
+        else:
+            cd_buf = _http_range_get(outer_url, cd_offset, cd_offset + cd_size - 1, timeout=30)
+
+        norm_target = "".join(
+            ch for ch in unicodedata.normalize("NFD", member_match.lower())
+            if unicodedata.category(ch) != "Mn"
+        )
+        matches = []
+        pos = 0
+        while pos + 46 <= len(cd_buf) and cd_buf[pos : pos + 4] == b"PK\x01\x02":
+            comp_method = struct.unpack_from("<H", cd_buf, pos + 10)[0]
+            comp_size = struct.unpack_from("<I", cd_buf, pos + 20)[0]
+            uncomp_size = struct.unpack_from("<I", cd_buf, pos + 24)[0]
+            fname_len, extra_len, comment_len = struct.unpack_from("<HHH", cd_buf, pos + 28)
+            local_hdr_off = struct.unpack_from("<I", cd_buf, pos + 42)[0]
+            fname_raw = cd_buf[pos + 46 : pos + 46 + fname_len]
+            try:
+                fname = fname_raw.decode("utf-8")
+            except UnicodeDecodeError:
+                fname = fname_raw.decode("cp437", errors="replace")
+            pos += 46 + fname_len + extra_len + comment_len
+
+            fname_norm = "".join(
+                ch for ch in unicodedata.normalize("NFD", fname.lower())
+                if unicodedata.category(ch) != "Mn"
+            )
+            if norm_target in fname_norm and fname_norm.endswith(".zip"):
+                matches.append((fname, comp_method, comp_size, uncomp_size, local_hdr_off))
+
+        if not matches:
+            raise RuntimeError(f"Nenhum ZIP interno correspondente a '{member_match}' em {outer_url}.")
+
+        matches.sort(key=lambda x: x[0])
+        chosen_name, comp_method, comp_size, uncomp_size, local_hdr_off = matches[-1]
+        print(f"  [{city_id}] Range S3 -> '{chosen_name}' ({comp_size / (1024*1024):.1f} MB comprimido)...")
+
+        range_end = min(total_len - 1, local_hdr_off + 30 + 256 + comp_size + 512)
+        blob = _http_range_get(outer_url, local_hdr_off, range_end, timeout=90)
+        if blob[:4] != b"PK\x03\x04":
+            raise RuntimeError("Cabeçalho local PK\\x03\\x04 inválido na extração Range.")
+        lh_fname_len, lh_extra_len = struct.unpack_from("<HH", blob, 26)
+        payload_start = 30 + lh_fname_len + lh_extra_len
+        payload = blob[payload_start : payload_start + comp_size]
+        if len(payload) != comp_size:
+            raise RuntimeError(f"Payload truncado: {len(payload)}/{comp_size} bytes.")
+
+        if comp_method == 0:
+            raw_zip = payload
+        elif comp_method == 8:
+            raw_zip = zlib.decompress(payload, -15)
+        else:
+            raise RuntimeError(f"Método de compressão não suportado: {comp_method}")
+
+        with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as check_z:
+            znames = set(check_z.namelist())
+            if "routes.txt" not in znames or "stop_times.txt" not in znames:
+                raise RuntimeError(f"GTFS extraído inválido (faltam routes.txt/stop_times.txt): {sorted(znames)}")
+
+        with open(tmp_zip, "wb") as out:
+            out.write(raw_zip)
+        os.replace(tmp_zip, zip_path)
+        return zip_path
+    except Exception as exc:
+        if os.path.exists(tmp_zip):
+            os.remove(tmp_zip)
+        if os.path.exists(zip_path) and zipfile.is_zipfile(zip_path):
+            print(f"  [aviso] Range S3 falhou para {city_id} ({exc}); usando cache local.")
+            return zip_path
+        raise
+
+
 def _prettify_headsign(raw_hs: str) -> str:
     s = re.sub(r"\s+", " ", (raw_hs or "").strip())
     mapping = {
@@ -265,7 +394,15 @@ def _prettify_headsign(raw_hs: str) -> str:
 def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
     t0 = time.time()
     print(f"[{city_id}] Baixando/lendo GTFS oficial...")
-    zip_path = download_with_cache(city_id, cfg["url"], force=force)
+    if cfg.get("nested_zip_url"):
+        zip_path = download_nested_zip_via_range(
+            city_id,
+            cfg["nested_zip_url"],
+            cfg["nested_member_match"],
+            force=force,
+        )
+    else:
+        zip_path = download_with_cache(city_id, cfg["url"], force=force)
     tmp_dir = prepare_city_dir(city_id)
     city_label = cfg.get("city_label", "")
     agency_name = cfg["agency_name"]
@@ -2037,6 +2174,7 @@ def main():
     all_cities = [
         "contagem",
         "juizdefora",
+        "uberlandia",
         "betim",
         "montesclaros",
         "uberaba",

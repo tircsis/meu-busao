@@ -45,6 +45,7 @@ CITY_GUIDE_MAP: dict[str, str] = {
     "cwb": "guias/curitiba.html",
     "poa": "guias/porto-alegre.html",
     "juizdefora": "guias/cidades-mineiras.html",
+    "uberlandia": "guias/cidades-mineiras.html",
     "montesclaros": "guias/cidades-mineiras.html",
     "uberaba": "guias/cidades-mineiras.html",
     "governadorvaladares": "guias/cidades-mineiras.html",

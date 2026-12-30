@@ -214,6 +214,15 @@
       throw new Error("OFFLINE_CITY");
     }
 
+    // 0b. Registro de cidades (cities.json): na web usa sempre o arquivo da própria origem;
+    //     no APK Android embutido (file:/appassets) o v2-features.js já busca remoto primeiro.
+    if (cleanRel === "cities.json") {
+      const localRes = await fetch(`./data/${cleanRel}`, { cache: "no-store" });
+      if (localRes.status === 404) throw new Error("NOT_FOUND");
+      if (!localRes.ok) throw new Error(`HTTP_${localRes.status}`);
+      return await localRes.json();
+    }
+
     // 1. Se há base remota mais recente ativa, tenta Cache primeiro, depois remoto, depois local offline
     if (liveSyncState.usingRemote) {
       const cached = await readFromLiveCache(cleanRel);

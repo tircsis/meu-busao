@@ -11,7 +11,10 @@
       "bundled": true,
       "agency": "SUMOB / BHTrans",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.9191, -43.9386],
+      "center": [
+        -19.9191,
+        -43.9386
+      ],
       "data_base": "./data",
       "remote_data_base": "https://meubusao.app/data",
       "official_portal_url": "https://portalsumob.pbh.gov.br/quadrodehorario",
@@ -26,8 +29,14 @@
       "has_stops_index": true,
       "metropolitan_pack": "rmbh",
       "municipal_holidays": [
-        { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
-        { "mmdd": "12-08", "name": "Imaculada Conceição (Feriado em BH)" }
+        {
+          "mmdd": "08-15",
+          "name": "Assunção de Nossa Senhora (Feriado em BH)"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Imaculada Conceição (Feriado em BH)"
+        }
       ]
     },
     {
@@ -39,7 +48,10 @@
       "bundled": false,
       "agency": "SEINFRA / DER-MG (RMBH)",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.9191, -43.9386],
+      "center": [
+        -19.9191,
+        -43.9386
+      ],
       "data_base": "./data/cities/rmbh",
       "remote_data_base": "https://meubusao.app/data/cities/rmbh",
       "official_portal_url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
@@ -53,8 +65,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Feriado em BH)" },
-        { "mmdd": "12-08", "name": "Imaculada Conceição (Feriado em BH)" }
+        {
+          "mmdd": "08-15",
+          "name": "Assunção de Nossa Senhora (Feriado em BH)"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Imaculada Conceição (Feriado em BH)"
+        }
       ]
     },
     {
@@ -66,7 +84,10 @@
       "bundled": false,
       "agency": "TransCon",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.9320, -44.0539],
+      "center": [
+        -19.932,
+        -44.0539
+      ],
       "data_base": "./data/cities/contagem",
       "remote_data_base": "https://meubusao.app/data/cities/contagem",
       "official_portal_url": "https://www.transcon.contagem.mg.gov.br/portal/servicos/1025/transporte-coletivo/",
@@ -80,8 +101,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "08-30", "name": "Aniversário de Contagem" },
-        { "mmdd": "11-08", "name": "Nossa Senhora da Conceição (Contagem)" }
+        {
+          "mmdd": "08-30",
+          "name": "Aniversário de Contagem"
+        },
+        {
+          "mmdd": "11-08",
+          "name": "Nossa Senhora da Conceição (Contagem)"
+        }
       ]
     },
     {
@@ -93,7 +120,10 @@
       "bundled": false,
       "agency": "SMU / Via JF",
       "timezone": "America/Sao_Paulo",
-      "center": [-21.7642, -43.3503],
+      "center": [
+        -21.7642,
+        -43.3503
+      ],
       "data_base": "./data/cities/juizdefora",
       "remote_data_base": "https://meubusao.app/data/cities/juizdefora",
       "official_portal_url": "https://www.pjf.mg.gov.br/onibus/itinerario/",
@@ -107,8 +137,47 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "06-13", "name": "Santo Antônio (Padroeiro de Juiz de Fora)" }
+        {
+          "mmdd": "06-13",
+          "name": "Santo Antônio (Padroeiro de Juiz de Fora)"
+        }
       ]
+    },
+    {
+      "id": "uberlandia",
+      "name": "Uberlândia",
+      "state": "MG",
+      "label": "Uberlândia (MG)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SETTRAN / SIT",
+      "timezone": "America/Sao_Paulo",
+      "center": [
+        -18.9186,
+        -48.2772
+      ],
+      "data_base": "./data/cities/uberlandia",
+      "official_portal_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/transporte-publico/",
+      "complaint_label": "Registrar reclamação ou sugestão (SETTRAN / 118)",
+      "complaint_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/servicos-e-consultas/",
+      "ombudsman_label": "Ouvidoria Uberlândia",
+      "ombudsman_url": "https://www.uberlandia.mg.gov.br/ouvidoria/",
+      "news_source_name": "SETTRAN / Prefeitura de Uberlândia",
+      "news_source_url": "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "08-15",
+          "name": "Nossa Senhora da Abadia (Uberlândia)"
+        },
+        {
+          "mmdd": "08-31",
+          "name": "Aniversário de Uberlândia"
+        }
+      ],
+      "remote_data_base": "https://meubusao.app/data/cities/uberlandia"
     },
     {
       "id": "betim",
@@ -119,7 +188,10 @@
       "bundled": false,
       "agency": "ECOS / Prefeitura de Betim",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.9678, -44.1983],
+      "center": [
+        -19.9678,
+        -44.1983
+      ],
       "data_base": "./data/cities/betim",
       "remote_data_base": "https://meubusao.app/data/cities/betim",
       "official_portal_url": "https://www.betim.mg.gov.br/horarios-do-transporte-publico",
@@ -133,8 +205,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "07-16", "name": "Nossa Senhora do Carmo (Padroeira de Betim)" },
-        { "mmdd": "12-17", "name": "Aniversário de Betim" }
+        {
+          "mmdd": "07-16",
+          "name": "Nossa Senhora do Carmo (Padroeira de Betim)"
+        },
+        {
+          "mmdd": "12-17",
+          "name": "Aniversário de Betim"
+        }
       ]
     },
     {
@@ -146,7 +224,10 @@
       "bundled": false,
       "agency": "MCTrans / MocBus",
       "timezone": "America/Sao_Paulo",
-      "center": [-16.7350, -43.8617],
+      "center": [
+        -16.735,
+        -43.8617
+      ],
       "data_base": "./data/cities/montesclaros",
       "remote_data_base": "https://meubusao.app/data/cities/montesclaros",
       "official_portal_url": "https://www.mocbus.com.br/index.php/consulta-por-linhas",
@@ -160,7 +241,10 @@
       "has_explore": true,
       "has_stops_index": false,
       "municipal_holidays": [
-        { "mmdd": "07-03", "name": "Aniversário de Montes Claros" }
+        {
+          "mmdd": "07-03",
+          "name": "Aniversário de Montes Claros"
+        }
       ]
     },
     {
@@ -172,7 +256,10 @@
       "bundled": false,
       "agency": "SETR / Transube",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.7472, -47.9319],
+      "center": [
+        -19.7472,
+        -47.9319
+      ],
       "data_base": "./data/cities/uberaba",
       "remote_data_base": "https://meubusao.app/data/cities/uberaba",
       "official_portal_url": "https://www.uberaba.mg.gov.br/portal/conteudo,25484",
@@ -186,8 +273,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "03-02", "name": "Aniversário de Uberaba" },
-        { "mmdd": "08-15", "name": "Nossa Senhora da Abadia (Uberaba)" }
+        {
+          "mmdd": "03-02",
+          "name": "Aniversário de Uberaba"
+        },
+        {
+          "mmdd": "08-15",
+          "name": "Nossa Senhora da Abadia (Uberaba)"
+        }
       ]
     },
     {
@@ -199,7 +292,10 @@
       "bundled": false,
       "agency": "SMOSU / Mobi GV",
       "timezone": "America/Sao_Paulo",
-      "center": [-18.8511, -41.9495],
+      "center": [
+        -18.8511,
+        -41.9495
+      ],
       "data_base": "./data/cities/governadorvaladares",
       "remote_data_base": "https://meubusao.app/data/cities/governadorvaladares",
       "official_portal_url": "https://mobigv.com.br/linhas-e-horarios/",
@@ -213,8 +309,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "01-30", "name": "Aniversário de Governador Valadares" },
-        { "mmdd": "06-13", "name": "Santo Antônio (Padroeiro de Gov. Valadares)" }
+        {
+          "mmdd": "01-30",
+          "name": "Aniversário de Governador Valadares"
+        },
+        {
+          "mmdd": "06-13",
+          "name": "Santo Antônio (Padroeiro de Gov. Valadares)"
+        }
       ]
     },
     {
@@ -226,7 +328,10 @@
       "bundled": false,
       "agency": "SETTRANS / Consórcio TransOeste",
       "timezone": "America/Sao_Paulo",
-      "center": [-20.1386, -44.8842],
+      "center": [
+        -20.1386,
+        -44.8842
+      ],
       "data_base": "./data/cities/divinopolis",
       "remote_data_base": "https://meubusao.app/data/cities/divinopolis",
       "official_portal_url": "http://www.consorciotransoeste.com.br/linhasehorarios.php",
@@ -240,8 +345,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "06-01", "name": "Aniversário de Divinópolis" },
-        { "mmdd": "06-13", "name": "Santo Antônio (Divinópolis)" }
+        {
+          "mmdd": "06-01",
+          "name": "Aniversário de Divinópolis"
+        },
+        {
+          "mmdd": "06-13",
+          "name": "Santo Antônio (Divinópolis)"
+        }
       ]
     },
     {
@@ -253,7 +364,10 @@
       "bundled": false,
       "agency": "SELTRANS / Turi",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.4658, -44.2467],
+      "center": [
+        -19.4658,
+        -44.2467
+      ],
       "data_base": "./data/cities/setelagoas",
       "remote_data_base": "https://meubusao.app/data/cities/setelagoas",
       "official_portal_url": "https://www.setelagoas.mg.gov.br/",
@@ -267,8 +381,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "06-13", "name": "Santo Antônio (Padroeiro de Sete Lagoas)" },
-        { "mmdd": "11-24", "name": "Aniversário de Sete Lagoas" }
+        {
+          "mmdd": "06-13",
+          "name": "Santo Antônio (Padroeiro de Sete Lagoas)"
+        },
+        {
+          "mmdd": "11-24",
+          "name": "Aniversário de Sete Lagoas"
+        }
       ]
     },
     {
@@ -280,7 +400,10 @@
       "bundled": false,
       "agency": "SESUMA / Saritur (Autotrans)",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.4683, -42.5367],
+      "center": [
+        -19.4683,
+        -42.5367
+      ],
       "data_base": "./data/cities/ipatinga",
       "remote_data_base": "https://meubusao.app/data/cities/ipatinga",
       "official_portal_url": "https://www.saritur.com.br/urbano/",
@@ -294,8 +417,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "04-29", "name": "Aniversário de Ipatinga" },
-        { "mmdd": "08-15", "name": "Assunção de Nossa Senhora (Ipatinga)" }
+        {
+          "mmdd": "04-29",
+          "name": "Aniversário de Ipatinga"
+        },
+        {
+          "mmdd": "08-15",
+          "name": "Assunção de Nossa Senhora (Ipatinga)"
+        }
       ]
     },
     {
@@ -307,7 +436,10 @@
       "bundled": false,
       "agency": "SMTR / Data.Rio",
       "timezone": "America/Sao_Paulo",
-      "center": [-22.9068, -43.1729],
+      "center": [
+        -22.9068,
+        -43.1729
+      ],
       "data_base": "./data/cities/rj",
       "remote_data_base": "https://meubusao.app/data/cities/rj",
       "official_portal_url": "https://transportes.prefeitura.rio/",
@@ -321,8 +453,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "01-20", "name": "Dia de São Sebastião (Rio)" },
-        { "mmdd": "04-23", "name": "Dia de São Jorge (RJ)" }
+        {
+          "mmdd": "01-20",
+          "name": "Dia de São Sebastião (Rio)"
+        },
+        {
+          "mmdd": "04-23",
+          "name": "Dia de São Jorge (RJ)"
+        }
       ]
     },
     {
@@ -334,7 +472,10 @@
       "bundled": false,
       "agency": "URBS",
       "timezone": "America/Sao_Paulo",
-      "center": [-25.4284, -49.2733],
+      "center": [
+        -25.4284,
+        -49.2733
+      ],
       "data_base": "./data/cities/cwb",
       "remote_data_base": "https://meubusao.app/data/cities/cwb",
       "official_portal_url": "https://www.urbs.curitiba.pr.gov.br/",
@@ -348,7 +489,10 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "09-08", "name": "Nossa Senhora da Luz dos Pinhais (Curitiba)" }
+        {
+          "mmdd": "09-08",
+          "name": "Nossa Senhora da Luz dos Pinhais (Curitiba)"
+        }
       ]
     },
     {
@@ -360,7 +504,10 @@
       "bundled": false,
       "agency": "EPTC",
       "timezone": "America/Sao_Paulo",
-      "center": [-30.0346, -51.2177],
+      "center": [
+        -30.0346,
+        -51.2177
+      ],
       "data_base": "./data/cities/poa",
       "remote_data_base": "https://meubusao.app/data/cities/poa",
       "official_portal_url": "https://prefeitura.poa.br/eptc",
@@ -374,34 +521,14 @@
       "has_explore": true,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "02-02", "name": "Nossa Senhora dos Navegantes (Porto Alegre)" },
-        { "mmdd": "09-20", "name": "Revolução Farroupilha (RS)" }
-      ]
-    },
-    {
-      "id": "uberlandia",
-      "name": "Uberlândia",
-      "state": "MG",
-      "label": "Uberlândia (MG)",
-      "status": "coming_soon",
-      "bundled": false,
-      "agency": "SETTRAN / SIT",
-      "timezone": "America/Sao_Paulo",
-      "center": [-18.9186, -48.2772],
-      "data_base": "./data/cities/uberlandia",
-      "official_portal_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/transporte-publico/",
-      "complaint_label": "Registrar reclamação ou sugestão (SETTRAN / 118)",
-      "complaint_url": "https://www.uberlandia.mg.gov.br/prefeitura/secretarias/transito-e-transportes/servicos-e-consultas/",
-      "ombudsman_label": "Ouvidoria Uberlândia",
-      "ombudsman_url": "https://www.uberlandia.mg.gov.br/ouvidoria/",
-      "news_source_name": "SETTRAN / Prefeitura de Uberlândia",
-      "news_source_url": "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/",
-      "has_realtime_gps": false,
-      "has_explore": false,
-      "has_stops_index": false,
-      "municipal_holidays": [
-        { "mmdd": "08-15", "name": "Nossa Senhora da Abadia (Uberlândia)" },
-        { "mmdd": "08-31", "name": "Aniversário de Uberlândia" }
+        {
+          "mmdd": "02-02",
+          "name": "Nossa Senhora dos Navegantes (Porto Alegre)"
+        },
+        {
+          "mmdd": "09-20",
+          "name": "Revolução Farroupilha (RS)"
+        }
       ]
     },
     {
@@ -413,7 +540,10 @@
       "bundled": false,
       "agency": "SEINFRA / DER-MG (RMBH)",
       "timezone": "America/Sao_Paulo",
-      "center": [-19.7669, -44.0867],
+      "center": [
+        -19.7669,
+        -44.0867
+      ],
       "data_base": "./data/cities/ribeiraodasneves",
       "official_portal_url": "https://www.der.mg.gov.br/servicos/informacoes-sobre-horarios-e-tarifas-de-onibus-da-regiao-metropolitana-de-belo-horizonte",
       "complaint_label": "Registrar reclamação ou sugestão (DER-MG / 162)",
@@ -426,7 +556,10 @@
       "has_explore": false,
       "has_stops_index": false,
       "municipal_holidays": [
-        { "mmdd": "12-12", "name": "Aniversário de Ribeirão das Neves" }
+        {
+          "mmdd": "12-12",
+          "name": "Aniversário de Ribeirão das Neves"
+        }
       ]
     },
     {
@@ -438,7 +571,10 @@
       "bundled": false,
       "agency": "SPTrans",
       "timezone": "America/Sao_Paulo",
-      "center": [-23.5505, -46.6333],
+      "center": [
+        -23.5505,
+        -46.6333
+      ],
       "data_base": "./data/cities/sp",
       "official_portal_url": "https://www.sptrans.com.br/",
       "complaint_label": "Registrar reclamação ou sugestão (SPTrans / 156)",
@@ -451,7 +587,10 @@
       "has_explore": false,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "01-25", "name": "Aniversário de São Paulo" }
+        {
+          "mmdd": "01-25",
+          "name": "Aniversário de São Paulo"
+        }
       ]
     },
     {
@@ -463,7 +602,10 @@
       "bundled": false,
       "agency": "Ceturb-ES (Transcol)",
       "timezone": "America/Sao_Paulo",
-      "center": [-20.3155, -40.3128],
+      "center": [
+        -20.3155,
+        -40.3128
+      ],
       "data_base": "./data/cities/vix",
       "official_portal_url": "https://ceturb.es.gov.br/",
       "complaint_label": "Registrar reclamação ou sugestão (Ceturb-ES)",
@@ -476,7 +618,10 @@
       "has_explore": false,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "09-08", "name": "Nossa Senhora da Vitória (Vitória)" }
+        {
+          "mmdd": "09-08",
+          "name": "Nossa Senhora da Vitória (Vitória)"
+        }
       ]
     },
     {
@@ -488,7 +633,10 @@
       "bundled": false,
       "agency": "SEMOB / DFTrans",
       "timezone": "America/Sao_Paulo",
-      "center": [-15.7975, -47.8919],
+      "center": [
+        -15.7975,
+        -47.8919
+      ],
       "data_base": "./data/cities/bsb",
       "official_portal_url": "https://www.semob.df.gov.br/",
       "complaint_label": "Registrar reclamação ou sugestão (Participa-DF / 162)",
@@ -501,7 +649,10 @@
       "has_explore": false,
       "has_stops_index": true,
       "municipal_holidays": [
-        { "mmdd": "11-30", "name": "Dia do Evangélico (DF)" }
+        {
+          "mmdd": "11-30",
+          "name": "Dia do Evangélico (DF)"
+        }
       ]
     }
   ]
