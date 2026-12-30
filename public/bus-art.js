@@ -25,7 +25,26 @@
     return "conv";
   }
 
-  function getFleetMeta(route) {
+  function pickRouteAccent(route) {
+    const raw = String((route && route.color) || "").replace("#", "").trim().toUpperCase();
+    if (/^[0-9A-F]{6}$/.test(raw)) {
+      const r = parseInt(raw.slice(0, 2), 16);
+      const g = parseInt(raw.slice(2, 4), 16);
+      const b = parseInt(raw.slice(4, 6), 16);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      if (lum <= 0.72) return `#${raw}`;
+    }
+    return "#0F3C66";
+  }
+
+  function cityBadgeLabel(route, city) {
+    const rawAgency = String((route && route.agency_name) || (city && city.agency) || "").trim();
+    const shortAgency = rawAgency.split("/")[0].replace(/prefeitura\s+de\s+/i, "PREF. ").trim();
+    const fallback = (city && city.name) ? city.name : "ÔNIBUS URBANO";
+    return (shortAgency || fallback).toUpperCase().slice(0, 16);
+  }
+
+  function getFleetMeta(route, city) {
     const type = detectFleetType(route);
     if (type === "metro") {
       return {
@@ -35,6 +54,17 @@
         desc: route && route.operator_name
           ? `SEINFRA / DER-MG • ${route.operator_name}`
           : "Integração Região Metropolitana de BH (SEINFRA / DER-MG)",
+      };
+    }
+    const isNonBh = Boolean(city && city.id && city.id !== "bh");
+    if (isNonBh) {
+      const agencyTxt = (route && route.agency_name) || city.agency || "Transporte Público";
+      const cityState = city.state ? `${city.name} (${city.state})` : city.name;
+      return {
+        type: "conv",
+        cssClass: "fleet-conv",
+        title: "Ônibus Urbano",
+        desc: `${agencyTxt} • ${cityState}`,
       };
     }
     if (type === "move") {
@@ -61,9 +91,10 @@
     };
   }
 
-  function renderBusSvg(route) {
+  function renderBusSvg(route, city) {
     const type = detectFleetType(route);
-    const code = esc((route && route.short_name ? route.short_name : "BH").slice(0, 6));
+    const isNonBh = Boolean(city && city.id && city.id !== "bh");
+    const code = esc((route && route.short_name ? route.short_name : (isNonBh ? "BUS" : "BH")).slice(0, 6));
 
     if (type === "metro") {
       // Ônibus Metropolitano RMBH: prata/branco com faixa e teto vermelho-vinho (#B91C1C)
@@ -84,6 +115,36 @@
           <circle cx="29" cy="40.5" r="3" fill="#FEF2F2"/>
           <path d="M27.2 40.5H30.8M29 38.7V42.3" stroke="#B91C1C" stroke-width="1.2" stroke-linecap="round"/>
           <text x="35" y="42.7" fill="#FFFFFF" font-family="sans-serif" font-size="5.6" font-weight="800" letter-spacing="0.3">METROPOLITANO RMBH</text>
+          <rect x="152" y="45.5" width="10" height="3.5" rx="1" fill="#FFFFFF" stroke="#475569" stroke-width="0.7"/>
+          <circle cx="46" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="46" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="46" cy="55" r="1.6" fill="#475569"/>
+          <circle cx="136" cy="55" r="8.5" fill="#1E293B"/>
+          <circle cx="136" cy="55" r="4.2" fill="#CBD5E1"/>
+          <circle cx="136" cy="55" r="1.6" fill="#475569"/>
+        </svg>
+      `;
+    }
+
+    if (isNonBh) {
+      const accent = pickRouteAccent(route);
+      const badgeText = esc(cityBadgeLabel(route, city));
+      return `
+        <svg class="bus-art-svg" viewBox="0 0 180 70" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ônibus urbano ${badgeText} linha ${code}">
+          <ellipse cx="90" cy="64" rx="76" ry="3.5" fill="#0B3D60" fill-opacity="0.12"/>
+          <rect x="10" y="9" width="154" height="46" rx="8" fill="#E2E8F0" stroke="#64748B" stroke-width="1.4"/>
+          <path d="M18 9H156C160.4 9 164 12.6 164 17H10C10 12.6 13.6 9 18 9Z" fill="${accent}"/>
+          <path d="M15 17H159C161.5 17 163 18.8 163 21.5V35H15V17Z" fill="#1B2838"/>
+          <rect x="44" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="74" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="104" y="18" width="2" height="17" fill="#334155"/>
+          <rect x="132" y="18" width="2.5" height="17" fill="#475569"/>
+          <rect x="136.5" y="18.5" width="24.5" height="7" rx="1.5" fill="#090D14"/>
+          <text x="148.8" y="24" text-anchor="middle" fill="#F8FAFC" font-family="monospace" font-size="6.4" font-weight="700">${code}</text>
+          <path d="M10 35H116L104 49H10V35Z" fill="${accent}"/>
+          <path d="M124 35H164V44H132L124 35Z" fill="${accent}"/>
+          <rect x="28" y="38.5" width="5.5" height="6.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.9" stroke="#0F172A" stroke-opacity="0.25" stroke-width="0.6"/>
+          <text x="37" y="43.5" fill="#FFFFFF" font-family="sans-serif" font-size="5.5" font-weight="800" letter-spacing="0.25">${badgeText}</text>
           <rect x="152" y="45.5" width="10" height="3.5" rx="1" fill="#FFFFFF" stroke="#475569" stroke-width="0.7"/>
           <circle cx="46" cy="55" r="8.5" fill="#1E293B"/>
           <circle cx="46" cy="55" r="4.2" fill="#CBD5E1"/>

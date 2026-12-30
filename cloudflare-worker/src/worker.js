@@ -69,6 +69,12 @@ const VALID_CITIES = new Set([
   "cwb",
   "poa",
   "bsb",
+  "ssa",
+  "for",
+  "mcz",
+  "slz",
+  "campinas",
+  "niteroi",
 ]);
 
 const URGENT_RE =
@@ -612,6 +618,14 @@ const WORKER_NEWS_SOURCES = {
   poa: { name: "EPTC / Prefeitura de Porto Alegre", url: "https://prefeitura.poa.br/eptc/noticias", mirror: "https://meubusao.app/data/cities/poa/news_poa.json" },
   cwb: { name: "URBS / Prefeitura de Curitiba", url: "https://www.curitiba.pr.gov.br/noticias", mirror: "https://meubusao.app/data/cities/cwb/news_cwb.json" },
   rj: { name: "SMTR / Prefeitura do Rio", url: "https://prefeitura.rio/noticias/", mirror: "https://meubusao.app/data/cities/rj/news_rj.json" },
+  uberlandia: { name: "SETTRAN / Prefeitura de Uberlândia", url: "https://www.uberlandia.mg.gov.br/tags/transporte-coletivo/", mirror: "https://meubusao.app/data/cities/uberlandia/news_uberlandia.json" },
+  sp: { name: "SPTrans / Prefeitura de SP", url: "https://www.sptrans.com.br/noticias/", mirror: "https://meubusao.app/data/cities/sp/news_sp.json" },
+  ssa: { name: "SEMOB / Prefeitura de Salvador", url: "https://mobilidade.salvador.ba.gov.br/", mirror: "https://meubusao.app/data/cities/ssa/news_ssa.json" },
+  for: { name: "ETUFOR / Prefeitura de Fortaleza", url: "https://www.fortaleza.ce.gov.br/noticias", mirror: "https://meubusao.app/data/cities/for/news_for.json" },
+  mcz: { name: "DMTT / Prefeitura de Maceió", url: "https://maceio.al.gov.br/noticias/dmtt", mirror: "https://meubusao.app/data/cities/mcz/news_mcz.json" },
+  slz: { name: "SMTT / Prefeitura de São Luís", url: "https://www.saoluis.ma.gov.br/smtt", mirror: "https://meubusao.app/data/cities/slz/news_slz.json" },
+  campinas: { name: "EMDEC / Prefeitura de Campinas", url: "https://www.emdec.com.br/", mirror: "https://meubusao.app/data/cities/campinas/news_campinas.json" },
+  niteroi: { name: "SMU / NitTrans / Pref. de Niterói", url: "https://nittrans.niteroi.rj.gov.br/", mirror: "https://meubusao.app/data/cities/niteroi/news_niteroi.json" },
 };
 
 async function handleGetOfficialNews(url, ctx) {
@@ -807,6 +821,71 @@ async function handleGetOfficialNews(url, ctx) {
         "rj",
         /(ônibus|onibus|brt|smtr|transporte|trânsito|transito|interdi|desvio|linha|tarifa|vlt|mobilidade)/i,
         [" - Prefeitura da Cidade do Rio de Janeiro - prefeitura.rio", " - Prefeitura do Rio", " - prefeitura.rio"]
+      );
+    } else if (cityId === "uberlandia") {
+      items = await fetchGoogleRssNews(
+        "site:uberlandia.mg.gov.br (onibus OR transporte OR transito OR SETTRAN OR SIT OR tarifa OR mobilidade OR interdicao)",
+        "SETTRAN / Pref. Uberlândia",
+        "udi",
+        /(ônibus|onibus|transporte|trânsito|transito|settran|sit|tarifa|mobilidade|interdi|desvio|linha|terminal)/i,
+        [" - Portal da Prefeitura de Uberlândia", " – Portal da Prefeitura de Uberlândia", " - Prefeitura de Uberlândia"]
+      );
+    } else if (cityId === "sp") {
+      items = await fetchGoogleRssNews(
+        '"SPTrans" (onibus OR linha OR terminal OR corredor OR tarifa OR "Bilhete Único" OR desvio)',
+        "SPTrans / Prefeitura de SP",
+        "sp",
+        /(sptrans|ônibus|onibus|corredor|bilhete|terminal|desvio|linha|tarifa|transporte|mobilidade)/i,
+        [" - Prefeitura de São Paulo", " - SPTrans", " | SPTrans"]
+      );
+      items = items.filter((it) => String(it.title || "").length >= 18);
+    } else if (cityId === "ssa") {
+      items = await fetchGoogleRssNews(
+        "(site:salvador.ba.gov.br OR site:mobilidade.salvador.ba.gov.br) (semob OR onibus OR brt OR transporte OR transalvador OR interdicao OR linha)",
+        "SEMOB / Pref. Salvador",
+        "ssa",
+        /(semob|ônibus|onibus|brt|transporte|transalvador|interdi|linha|tarifa|mobilidade|desvio)/i,
+        [" - Prefeitura de Salvador", " - SEMOB"]
+      );
+    } else if (cityId === "for") {
+      items = await fetchGoogleRssNews(
+        "site:fortaleza.ce.gov.br (etufor OR onibus OR transporte OR terminal OR bilhete unico OR linha OR desvio)",
+        "ETUFOR / Pref. Fortaleza",
+        "for",
+        /(etufor|ônibus|onibus|transporte|terminal|bilhete|linha|desvio|tarifa|mobilidade|trânsito|transito)/i,
+        [" - Prefeitura de Fortaleza", " - ETUFOR"]
+      );
+    } else if (cityId === "mcz") {
+      items = await fetchGoogleRssNews(
+        "site:maceio.al.gov.br (dmtt OR onibus OR transporte OR vamu OR terminal OR transito OR linha)",
+        "DMTT / Pref. Maceió",
+        "mcz",
+        /(dmtt|smtt|ônibus|onibus|transporte|vamu|terminal|trânsito|transito|linha|tarifa|mobilidade|desvio)/i,
+        [" - Prefeitura de Maceió", " - DMTT"]
+      );
+    } else if (cityId === "slz") {
+      items = await fetchGoogleRssNews(
+        '"São Luís" (SMTT OR onibus OR "transporte público" OR "transporte coletivo" OR terminal)',
+        "SMTT / Pref. São Luís",
+        "slz",
+        /(smtt|ônibus|onibus|transporte|terminal|integra|trânsito|transito|linha|tarifa|mobilidade|desvio)/i,
+        [" - Prefeitura de São Luís", " - SMTT"]
+      );
+    } else if (cityId === "campinas") {
+      items = await fetchGoogleRssNews(
+        "(site:emdec.com.br OR site:campinas.sp.gov.br) (emdec OR onibus OR brt OR transporte OR linha OR terminal OR desvio)",
+        "EMDEC / Pref. Campinas",
+        "cps",
+        /(emdec|ônibus|onibus|brt|transporte|linha|terminal|desvio|tarifa|mobilidade|trânsito|transito)/i,
+        [" - EMDEC", " - Prefeitura de Campinas"]
+      );
+    } else if (cityId === "niteroi") {
+      items = await fetchGoogleRssNews(
+        '"Niterói" (NitTrans OR onibus OR "transporte público" OR "Bilhete Único")',
+        "SMU / NitTrans",
+        "nit",
+        /(niter[oó]i|nittrans|ônibus|onibus|transporte|bilhete)/i,
+        [" - Prefeitura Municipal de Niterói", " - Prefeitura de Niterói", " - NitTrans"]
       );
     }
 
@@ -1553,6 +1632,70 @@ const CITY_GEO_META = {
     lon: -43.1729,
     bbox: "-43.80,-23.09,-43.09,-22.74",
     viewbox: "-43.80,-22.74,-43.09,-23.09",
+  },
+  uberlandia: {
+    name: "Uberlândia",
+    state: "MG",
+    lat: -18.9186,
+    lon: -48.2772,
+    bbox: "-48.40,-19.02,-48.16,-18.82",
+    viewbox: "-48.40,-18.82,-48.16,-19.02",
+  },
+  sp: {
+    name: "São Paulo",
+    state: "SP",
+    lat: -23.5505,
+    lon: -46.6333,
+    bbox: "-46.83,-24.01,-46.36,-23.35",
+    viewbox: "-46.83,-23.35,-46.36,-24.01",
+  },
+  ssa: {
+    name: "Salvador",
+    state: "BA",
+    lat: -12.9714,
+    lon: -38.5014,
+    bbox: "-38.60,-13.03,-38.28,-12.74",
+    viewbox: "-38.60,-12.74,-38.28,-13.03",
+  },
+  for: {
+    name: "Fortaleza",
+    state: "CE",
+    lat: -3.7319,
+    lon: -38.5267,
+    bbox: "-38.66,-3.89,-38.40,-3.69",
+    viewbox: "-38.66,-3.69,-38.40,-3.89",
+  },
+  mcz: {
+    name: "Maceió",
+    state: "AL",
+    lat: -9.6658,
+    lon: -35.7353,
+    bbox: "-35.84,-9.72,-35.56,-9.48",
+    viewbox: "-35.84,-9.48,-35.56,-9.72",
+  },
+  slz: {
+    name: "São Luís",
+    state: "MA",
+    lat: -2.5307,
+    lon: -44.3068,
+    bbox: "-44.40,-2.72,-44.14,-2.45",
+    viewbox: "-44.40,-2.45,-44.14,-2.72",
+  },
+  campinas: {
+    name: "Campinas",
+    state: "SP",
+    lat: -22.9056,
+    lon: -47.0608,
+    bbox: "-47.24,-23.06,-46.86,-22.74",
+    viewbox: "-47.24,-22.74,-46.86,-23.06",
+  },
+  niteroi: {
+    name: "Niterói",
+    state: "RJ",
+    lat: -22.8833,
+    lon: -43.1036,
+    bbox: "-43.18,-23.00,-42.96,-22.84",
+    viewbox: "-43.18,-22.84,-42.96,-23.00",
   },
 };
 

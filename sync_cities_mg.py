@@ -112,32 +112,46 @@ CITTATI_MUNICIPALITY_RE = (
     r"Nova\s+Uni[aã]o|Baldim|Capim\s+Branco|MG|Minas\s+Gerais)"
 )
 
+CITTATI_NATIONAL_SUFFIX_RE = re.compile(
+    r"(?:\s*[-,]\s*(?:Campinas|Salvador|Lauro\s+de\s+Freitas|Cama[cç]ari|"
+    r"Mata\s+de\s+S[aã]o\s+Jo[aã]o|Sim[oõ]es\s+Filho|Fortaleza|Caucaia|Maracana[uú]|"
+    r"Macei[oó]|S[aã]o\s+Lu[ií]s|S[aã]o\s+Jos[eé]\s+de\s+Ribamar|Pa[cç]o\s+do\s+Lumiar|"
+    r"Niter[oó]i|S[aã]o\s+Gon[cç]alo|Maric[aá]))?"
+    r"(?:\s*[-,]\s*(?:S[aã]o\s+Paulo|SP|Bahia|BA|Cear[aá]|CE|Alagoas|AL|Maranh[aã]o|MA|Rio\s+de\s+Janeiro|RJ))"
+    r"(?:\s*[,]?\s*\d{5}-?\d{0,3})?"
+    r"(?:\s*[,]?\s*(?:Rep[uú]blica\s+Federativa\s+do\s+)?(?:Brasil|Brazil))?\s*$",
+    flags=re.IGNORECASE,
+)
+
 
 def safe_filename(short_name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", str(short_name).strip().upper())
 
 
 def clean_cittati_stop_name(raw_name: str, city_label: str = "") -> str:
-    """Remove sufixos redundantes de cidade/estado/CEP/país nos nomes de parada do Cittati."""
+    """Remove sufixos redundantes de cidade/estado/CEP/país nos nomes de parada do Cittati/Cittamobi."""
     name = re.sub(r"\s+", " ", (raw_name or "").strip())
     if not name:
         return ""
-    # Remove padrões do tipo "Contagem - Minas Gerais 32052 Brasil", "Juiz de Fora - MG 36030-142 Brasil"
+    name = re.sub(r",\s*,+", ",", name)
+    # Remove padrões MG ("Contagem - Minas Gerais 32052 Brasil", "Juiz de Fora - MG 36030-142 Brasil")
     name = re.sub(
         rf"\s*[-,]?\s*{CITTATI_MUNICIPALITY_RE}"
-        r"(?:\s*[-,]\s*(?:Minas\s+Gerais|MG))?(?:\s+\d{5}-?\d{0,3})?(?:\s+Brasil)?\s*$",
+        r"(?:\s*[-,]\s*(?:Minas\s+Gerais|MG))?(?:\s+\d{5}-?\d{0,3})?(?:\s+(?:Rep[uú]blica\s+Federativa\s+do\s+)?(?:Brasil|Brazil))?\s*$",
         "",
         name,
         flags=re.IGNORECASE,
     )
+    # Remove padrões nacionais Cittamobi (SP, BA, CE, AL, MA, RJ)
+    name = CITTATI_NATIONAL_SUFFIX_RE.sub("", name)
     if city_label:
         name = re.sub(
-            rf"\s+{re.escape(city_label)}\s*$",
+            rf"\s*[-,]?\s*{re.escape(city_label)}\s*$",
             "",
             name,
             flags=re.IGNORECASE,
         )
-    name = re.sub(r"\s+Brasil\s*$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\s*[,]?\s*(?:Rep[uú]blica\s+Federativa\s+do\s+)?(?:Brasil|Brazil)\s*$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*[-,]\s*$", "", name).strip()
     return name or raw_name.strip()
 
@@ -340,7 +354,7 @@ def download_nested_zip_via_range(
         print(f"  [{city_id}] Range S3 -> '{chosen_name}' ({comp_size / (1024*1024):.1f} MB comprimido)...")
 
         range_end = min(total_len - 1, local_hdr_off + 30 + 256 + comp_size + 512)
-        blob = _http_range_get(outer_url, local_hdr_off, range_end, timeout=90)
+        blob = _http_range_get(outer_url, local_hdr_off, range_end, timeout=150)
         if blob[:4] != b"PK\x03\x04":
             raise RuntimeError("Cabeçalho local PK\\x03\\x04 inválido na extração Range.")
         lh_fname_len, lh_extra_len = struct.unpack_from("<HH", blob, 26)
@@ -469,6 +483,7 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                         service_days[sid].add("domingo")
 
         # routes.txt
+        bus_only = bool(cfg.get("bus_only", False))
         routes = {}
         with z.open("routes.txt") as f:
             rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
@@ -477,6 +492,10 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                 short = (row.get("route_short_name") or "").strip()
                 if not rid or not short:
                     continue
+                if bus_only:
+                    rtype = (row.get("route_type") or "").strip()
+                    if rtype and rtype != "3":
+                        continue
                 long_name = re.sub(r"\s+", " ", (row.get("route_long_name") or short).strip())
                 color = (row.get("route_color") or "").strip().upper().lstrip("#")
                 if not re.match(r"^[0-9A-F]{6}$", color):
@@ -578,19 +597,30 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
                     hw_min = max(2, int(round(hw_sec / 60.0)))
                     freq_by_trip[tid].append((s_m, e_m, hw_min))
 
-        # Pass 1 sobre stop_times.txt: primeiro/último horário e contagem de paradas por trip_id
+        # Pass 1 sobre stop_times.txt: primeiro/último horário e contagem de paradas por trip_id (csv.reader rápido)
         trip_stats = {}  # tid -> [min_seq, first_min, max_seq, last_min, count]
         with z.open("stop_times.txt") as f:
-            rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+            rdr = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+            header = [h.strip() for h in next(rdr, [])]
+            idx_map = {name: i for i, name in enumerate(header)}
+            i_tid = idx_map.get("trip_id", -1)
+            i_seq = idx_map.get("stop_sequence", -1)
+            i_dep = idx_map.get("departure_time", -1)
+            i_arr = idx_map.get("arrival_time", -1)
+            min_len = max(i_tid, i_seq) + 1
             for row in rdr:
-                tid = (row.get("trip_id") or "").strip()
+                if len(row) < min_len:
+                    continue
+                tid = row[i_tid].strip()
                 if tid not in trips:
                     continue
                 try:
-                    seq = int(row.get("stop_sequence") or "0")
+                    seq = int(row[i_seq])
                 except ValueError:
                     continue
-                dep_s = (row.get("departure_time") or row.get("arrival_time") or "").strip()
+                dep_s = row[i_dep].strip() if (0 <= i_dep < len(row) and row[i_dep]) else ""
+                if not dep_s and 0 <= i_arr < len(row):
+                    dep_s = row[i_arr].strip()
                 mval = parse_hms_to_minutes(dep_s)
                 if mval is None:
                     continue
@@ -663,38 +693,59 @@ def build_gtfs_city(city_id: str, cfg: dict, force: bool = False):
         rep_trip_ids = {tid: dkey for dkey, (tid, _) in rep_trip_by_dir.items()}
         rep_rows_by_dir = defaultdict(list)
 
-        # Pass 2 sobre stop_times.txt: somente paradas das viagens representativas
+        # Pass 2 sobre stop_times.txt: somente paradas das viagens representativas (csv.reader rápido)
         with z.open("stop_times.txt") as f:
-            rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+            rdr = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+            header = [h.strip() for h in next(rdr, [])]
+            idx_map = {name: i for i, name in enumerate(header)}
+            i_tid = idx_map.get("trip_id", -1)
+            i_sid = idx_map.get("stop_id", -1)
+            i_seq = idx_map.get("stop_sequence", -1)
+            i_arr = idx_map.get("arrival_time", -1)
+            i_dep = idx_map.get("departure_time", -1)
+            min_len = max(i_tid, i_sid, i_seq) + 1
             for row in rdr:
-                tid = (row.get("trip_id") or "").strip()
-                dkey = rep_trip_ids.get(tid)
+                if len(row) < min_len:
+                    continue
+                dkey = rep_trip_ids.get(row[i_tid].strip())
                 if not dkey:
                     continue
-                sid = (row.get("stop_id") or "").strip()
+                sid = row[i_sid].strip()
                 if sid not in stops_map:
                     continue
                 try:
-                    seq = int(row.get("stop_sequence") or "0")
+                    seq = int(row[i_seq])
                 except ValueError:
                     continue
-                t_m = parse_hms_to_minutes((row.get("arrival_time") or row.get("departure_time") or "").strip())
+                t_s = row[i_arr].strip() if (0 <= i_arr < len(row) and row[i_arr]) else ""
+                if not t_s and 0 <= i_dep < len(row):
+                    t_s = row[i_dep].strip()
+                t_m = parse_hms_to_minutes(t_s)
                 rep_rows_by_dir[dkey].append((seq, sid, t_m))
 
-        # Carregar somente shapes usados pelas direções válidas
+        # Carregar somente shapes usados pelas direções válidas (csv.reader rápido)
         needed_shapes = {dir_meta[dk]["shape_id"] for dk in rep_trip_by_dir if dir_meta[dk]["shape_id"]}
         raw_shapes = defaultdict(list)
         if "shapes.txt" in names and needed_shapes:
             with z.open("shapes.txt") as f:
-                rdr = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+                rdr = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+                header = [h.strip() for h in next(rdr, [])]
+                idx_map = {name: i for i, name in enumerate(header)}
+                i_shid = idx_map.get("shape_id", -1)
+                i_sseq = idx_map.get("shape_pt_sequence", -1)
+                i_slat = idx_map.get("shape_pt_lat", -1)
+                i_slon = idx_map.get("shape_pt_lon", -1)
+                min_len = max(i_shid, i_sseq, i_slat, i_slon) + 1
                 for row in rdr:
-                    shid = (row.get("shape_id") or "").strip()
+                    if len(row) < min_len:
+                        continue
+                    shid = row[i_shid].strip()
                     if shid not in needed_shapes:
                         continue
                     try:
-                        seq = int(row.get("shape_pt_sequence") or "0")
-                        lat = float(row.get("shape_pt_lat") or "")
-                        lon = float(row.get("shape_pt_lon") or "")
+                        seq = int(row[i_sseq])
+                        lat = float(row[i_slat])
+                        lon = float(row[i_slon])
                     except ValueError:
                         continue
                     raw_shapes[shid].append((seq, lat, lon))

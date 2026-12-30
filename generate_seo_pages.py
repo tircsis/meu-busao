@@ -52,6 +52,13 @@ CITY_GUIDE_MAP: dict[str, str] = {
     "divinopolis": "guias/cidades-mineiras.html",
     "setelagoas": "guias/cidades-mineiras.html",
     "ipatinga": "guias/cidades-mineiras.html",
+    "sp": "guias/sao-paulo.html",
+    "campinas": "guias/sao-paulo.html",
+    "ssa": "guias/nordeste.html",
+    "for": "guias/nordeste.html",
+    "mcz": "guias/nordeste.html",
+    "slz": "guias/nordeste.html",
+    "niteroi": "guias/rio-de-janeiro.html",
 }
 
 LIVE_GPS_CITIES = {"bh", "rj"}

@@ -532,6 +532,286 @@
       ]
     },
     {
+      "id": "sp",
+      "name": "São Paulo",
+      "state": "SP",
+      "label": "São Paulo (SP)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SPTrans",
+      "timezone": "America/Sao_Paulo",
+      "center": [
+        -23.5505,
+        -46.6333
+      ],
+      "data_base": "./data/cities/sp",
+      "remote_data_base": "https://meubusao.app/data/cities/sp",
+      "official_portal_url": "https://www.sptrans.com.br/",
+      "complaint_label": "Registrar reclamação ou sugestão (SPTrans / 156)",
+      "complaint_url": "https://sp156.prefeitura.sp.gov.br/",
+      "ombudsman_label": "Ouvidoria SPTrans",
+      "ombudsman_url": "https://www.sptrans.com.br/fale-conosco/",
+      "news_source_name": "SPTrans / Prefeitura de SP",
+      "news_source_url": "https://www.sptrans.com.br/noticias/",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "01-25",
+          "name": "Aniversário de São Paulo"
+        }
+      ]
+    },
+    {
+      "id": "ssa",
+      "name": "Salvador",
+      "state": "BA",
+      "label": "Salvador (BA)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SEMOB / Integra",
+      "timezone": "America/Bahia",
+      "center": [
+        -12.9714,
+        -38.5014
+      ],
+      "data_base": "./data/cities/ssa",
+      "remote_data_base": "https://meubusao.app/data/cities/ssa",
+      "official_portal_url": "https://mobilidade.salvador.ba.gov.br/",
+      "complaint_label": "Registrar reclamação ou sugestão (Fala Salvador 156)",
+      "complaint_url": "https://falasalvador.ba.gov.br/",
+      "ombudsman_label": "Ouvidoria Fala Salvador 156",
+      "ombudsman_url": "https://falasalvador.ba.gov.br/",
+      "news_source_name": "SEMOB / Prefeitura de Salvador",
+      "news_source_url": "https://mobilidade.salvador.ba.gov.br/",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "06-24",
+          "name": "São João (Salvador)"
+        },
+        {
+          "mmdd": "07-02",
+          "name": "Independência da Bahia"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Nossa Senhora da Conceição da Praia (Salvador)"
+        }
+      ]
+    },
+    {
+      "id": "for",
+      "name": "Fortaleza",
+      "state": "CE",
+      "label": "Fortaleza (CE)",
+      "status": "active",
+      "bundled": false,
+      "agency": "ETUFOR / Prefeitura de Fortaleza",
+      "timezone": "America/Fortaleza",
+      "center": [
+        -3.7319,
+        -38.5267
+      ],
+      "data_base": "./data/cities/for",
+      "remote_data_base": "https://meubusao.app/data/cities/for",
+      "official_portal_url": "https://www.fortaleza.ce.gov.br/institucional/a-secretaria-329",
+      "complaint_label": "Registrar reclamação ou sugestão (Central 156)",
+      "complaint_url": "https://central156.fortaleza.ce.gov.br/",
+      "ombudsman_label": "Central 156 Fortaleza",
+      "ombudsman_url": "https://central156.fortaleza.ce.gov.br/",
+      "news_source_name": "ETUFOR / Prefeitura de Fortaleza",
+      "news_source_url": "https://www.fortaleza.ce.gov.br/noticias",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "03-19",
+          "name": "São José (Padroeiro do Ceará)"
+        },
+        {
+          "mmdd": "03-25",
+          "name": "Data Magna do Ceará"
+        },
+        {
+          "mmdd": "04-13",
+          "name": "Aniversário de Fortaleza"
+        },
+        {
+          "mmdd": "08-15",
+          "name": "Nossa Senhora da Assunção (Fortaleza)"
+        }
+      ]
+    },
+    {
+      "id": "mcz",
+      "name": "Maceió",
+      "state": "AL",
+      "label": "Maceió (AL)",
+      "status": "active",
+      "bundled": false,
+      "agency": "DMTT / Prefeitura de Maceió",
+      "timezone": "America/Maceio",
+      "center": [
+        -9.6658,
+        -35.7353
+      ],
+      "data_base": "./data/cities/mcz",
+      "remote_data_base": "https://meubusao.app/data/cities/mcz",
+      "official_portal_url": "https://maceio.al.gov.br/secretarias-e-orgaos/dmtt",
+      "complaint_label": "Registrar reclamação ou sugestão (DMTT / Maceió)",
+      "complaint_url": "https://maceio.al.gov.br/",
+      "ombudsman_label": "Ouvidoria Maceió",
+      "ombudsman_url": "https://maceio.al.gov.br/",
+      "news_source_name": "DMTT / Prefeitura de Maceió",
+      "news_source_url": "https://maceio.al.gov.br/noticias/dmtt",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "06-24",
+          "name": "São João (Maceió)"
+        },
+        {
+          "mmdd": "06-29",
+          "name": "São Pedro (Maceió)"
+        },
+        {
+          "mmdd": "08-27",
+          "name": "Nossa Senhora dos Prazeres (Maceió)"
+        },
+        {
+          "mmdd": "09-16",
+          "name": "Emancipação Política de Alagoas"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Nossa Senhora da Conceição (Maceió)"
+        }
+      ]
+    },
+    {
+      "id": "slz",
+      "name": "São Luís",
+      "state": "MA",
+      "label": "São Luís (MA)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SMTT / Prefeitura de São Luís",
+      "timezone": "America/Fortaleza",
+      "center": [
+        -2.5307,
+        -44.3068
+      ],
+      "data_base": "./data/cities/slz",
+      "remote_data_base": "https://meubusao.app/data/cities/slz",
+      "official_portal_url": "https://www.saoluis.ma.gov.br/smtt",
+      "complaint_label": "Registrar reclamação ou sugestão (SMTT / São Luís)",
+      "complaint_url": "https://www.saoluis.ma.gov.br/",
+      "ombudsman_label": "Ouvidoria São Luís",
+      "ombudsman_url": "https://www.saoluis.ma.gov.br/",
+      "news_source_name": "SMTT / Prefeitura de São Luís",
+      "news_source_url": "https://www.saoluis.ma.gov.br/smtt",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "06-29",
+          "name": "São Pedro (São Luís)"
+        },
+        {
+          "mmdd": "07-28",
+          "name": "Adesão do Maranhão à Independência"
+        },
+        {
+          "mmdd": "09-08",
+          "name": "Natividade de N. Sra. / Aniversário de São Luís"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Nossa Senhora da Conceição (São Luís)"
+        }
+      ]
+    },
+    {
+      "id": "campinas",
+      "name": "Campinas",
+      "state": "SP",
+      "label": "Campinas (SP)",
+      "status": "active",
+      "bundled": false,
+      "agency": "EMDEC / Prefeitura de Campinas",
+      "timezone": "America/Sao_Paulo",
+      "center": [
+        -22.9056,
+        -47.0608
+      ],
+      "data_base": "./data/cities/campinas",
+      "remote_data_base": "https://meubusao.app/data/cities/campinas",
+      "official_portal_url": "https://www.emdec.com.br/",
+      "complaint_label": "Registrar reclamação ou sugestão (EMDEC / 118)",
+      "complaint_url": "https://www.emdec.com.br/fale-conosco/",
+      "ombudsman_label": "EMDEC 118 / Ouvidoria",
+      "ombudsman_url": "https://www.emdec.com.br/fale-conosco/",
+      "news_source_name": "EMDEC / Prefeitura de Campinas",
+      "news_source_url": "https://www.emdec.com.br/",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "07-09",
+          "name": "Revolução Constitucionalista (SP)"
+        },
+        {
+          "mmdd": "12-08",
+          "name": "Nossa Senhora da Conceição (Campinas)"
+        }
+      ]
+    },
+    {
+      "id": "niteroi",
+      "name": "Niterói",
+      "state": "RJ",
+      "label": "Niterói (RJ)",
+      "status": "active",
+      "bundled": false,
+      "agency": "SMU / NitTrans",
+      "timezone": "America/Sao_Paulo",
+      "center": [
+        -22.8833,
+        -43.1036
+      ],
+      "data_base": "./data/cities/niteroi",
+      "remote_data_base": "https://meubusao.app/data/cities/niteroi",
+      "official_portal_url": "https://nittrans.niteroi.rj.gov.br/",
+      "complaint_label": "Registrar reclamação ou sugestão (NitTrans / Niterói)",
+      "complaint_url": "https://niteroi.rj.gov.br/",
+      "ombudsman_label": "Ouvidoria Prefeitura de Niterói",
+      "ombudsman_url": "https://niteroi.rj.gov.br/",
+      "news_source_name": "SMU / NitTrans / Pref. de Niterói",
+      "news_source_url": "https://nittrans.niteroi.rj.gov.br/",
+      "has_realtime_gps": false,
+      "has_explore": true,
+      "has_stops_index": true,
+      "municipal_holidays": [
+        {
+          "mmdd": "04-23",
+          "name": "Dia de São Jorge (RJ)"
+        },
+        {
+          "mmdd": "06-24",
+          "name": "São João Batista (Padroeiro de Niterói)"
+        }
+      ]
+    },
+    {
       "id": "ribeiraodasneves",
       "name": "Ribeirão das Neves",
       "state": "MG",
@@ -559,37 +839,6 @@
         {
           "mmdd": "12-12",
           "name": "Aniversário de Ribeirão das Neves"
-        }
-      ]
-    },
-    {
-      "id": "sp",
-      "name": "São Paulo",
-      "state": "SP",
-      "label": "São Paulo (SP)",
-      "status": "coming_soon",
-      "bundled": false,
-      "agency": "SPTrans",
-      "timezone": "America/Sao_Paulo",
-      "center": [
-        -23.5505,
-        -46.6333
-      ],
-      "data_base": "./data/cities/sp",
-      "official_portal_url": "https://www.sptrans.com.br/",
-      "complaint_label": "Registrar reclamação ou sugestão (SPTrans / 156)",
-      "complaint_url": "https://sp156.prefeitura.sp.gov.br/",
-      "ombudsman_label": "Ouvidoria SPTrans",
-      "ombudsman_url": "https://www.sptrans.com.br/fale-conosco/",
-      "news_source_name": "SPTrans / Prefeitura de SP",
-      "news_source_url": "https://www.sptrans.com.br/noticias/",
-      "has_realtime_gps": true,
-      "has_explore": false,
-      "has_stops_index": true,
-      "municipal_holidays": [
-        {
-          "mmdd": "01-25",
-          "name": "Aniversário de São Paulo"
         }
       ]
     },

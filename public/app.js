@@ -1597,7 +1597,7 @@
     }
     if (route.is_suplementar) return "Suplementar";
     if (isMoveRoute(route)) return "MOVE";
-    return "Alimentadora / Conv.";
+    return state.cityId && state.cityId !== "bh" ? "Ônibus Urbano" : "Alimentadora / Conv.";
   }
 
   function filterLines(query, category) {
@@ -1818,12 +1818,12 @@
     }
     el.detailLineMeta.innerHTML = pills.join("");
 
-    // Renderiza a arte pequena do ônibus real da linha (MOVE / Alimentadora / Suplementar / Metropolitano RMBH)
+    // Renderiza a arte pequena do ônibus da linha (BH mantém arte MOVE/Alimentadora/Suplementar/RMBH)
     if (el.busFleetStrip && window.MEUBUSAO_BUS_ART) {
-      const fleet = window.MEUBUSAO_BUS_ART.getFleetMeta(route);
+      const fleet = window.MEUBUSAO_BUS_ART.getFleetMeta(route, city);
       el.busFleetStrip.className = `bus-fleet-strip ${fleet.cssClass}`;
       el.busFleetStrip.innerHTML = `
-        ${window.MEUBUSAO_BUS_ART.renderBusSvg(route)}
+        ${window.MEUBUSAO_BUS_ART.renderBusSvg(route, city)}
         <div class="bus-fleet-info">
           <span class="bus-fleet-title">${escapeHtml(fleet.title)}</span>
           <span class="bus-fleet-desc">${escapeHtml(fleet.desc)}</span>

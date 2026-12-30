@@ -60,6 +60,104 @@ POA_GTFS_FALLBACK_URL = (
 )
 RJ_GTFS_URL = "https://dados.mobilidade.rio/gtfs/schedule"
 CWB_MIRROR_URL = "https://dadosabertos.c3sl.ufpr.br/curitibaurbs/"
+GEOREDUS_GTFS_URL = (
+    "https://georedus-prod-public-sa-east-1.s3.sa-east-1.amazonaws.com/"
+    "data_download/cem/gtfs/GTFS.zip"
+)
+
+GEOREDUS_CAPITALS = {
+    "sp": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "sao paulo/",
+        "agency_name": "SPTrans",
+        "portal_url": "https://www.sptrans.com.br/",
+        "fare": 5.30,
+        "default_color": "1D4ED8",
+        "city_label": "São Paulo",
+        "clean_cittati": False,
+        "bus_only": True,
+        "shape_tolerance": 0.00032,
+        "shape_max_pts": 120,
+    },
+    "ssa": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "salvador",
+        "agency_name": "SEMOB / Integra",
+        "portal_url": "https://mobilidade.salvador.ba.gov.br/",
+        "fare": 5.90,
+        "default_color": "0369A1",
+        "city_label": "Salvador",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00030,
+        "shape_max_pts": 130,
+    },
+    "for": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "fortaleza",
+        "agency_name": "ETUFOR / Prefeitura de Fortaleza",
+        "portal_url": "https://www.fortaleza.ce.gov.br/institucional/a-secretaria-329",
+        "fare": 5.40,
+        "default_color": "0F766E",
+        "city_label": "Fortaleza",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00025,
+        "shape_max_pts": 150,
+    },
+    "mcz": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "maceio",
+        "agency_name": "DMTT / Prefeitura de Maceió",
+        "portal_url": "https://maceio.al.gov.br/secretarias-e-orgaos/dmtt",
+        "fare": 4.00,
+        "default_color": "0284C7",
+        "city_label": "Maceió",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00022,
+        "shape_max_pts": 160,
+    },
+    "slz": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "sao luis",
+        "agency_name": "SMTT / Prefeitura de São Luís",
+        "portal_url": "https://www.saoluis.ma.gov.br/smtt",
+        "fare": 4.20,
+        "default_color": "B45309",
+        "city_label": "São Luís",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00022,
+        "shape_max_pts": 160,
+    },
+    "campinas": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "campinas",
+        "agency_name": "EMDEC / Prefeitura de Campinas",
+        "portal_url": "https://www.emdec.com.br/",
+        "fare": 6.00,
+        "default_color": "15803D",
+        "city_label": "Campinas",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00025,
+        "shape_max_pts": 150,
+    },
+    "niteroi": {
+        "nested_zip_url": GEOREDUS_GTFS_URL,
+        "nested_member_match": "niteroi",
+        "agency_name": "SMU / NitTrans",
+        "portal_url": "https://nittrans.niteroi.rj.gov.br/",
+        "fare": 4.45,
+        "default_color": "0E7490",
+        "city_label": "Niterói",
+        "clean_cittati": True,
+        "bus_only": True,
+        "shape_tolerance": 0.00025,
+        "shape_max_pts": 150,
+    },
+}
 
 URBS_COLOR_MAP = {
     "VERMELHA": "DC2626",
@@ -537,12 +635,13 @@ def build_curitiba(force: bool = False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sincroniza e exporta capitais brasileiras (Onda 1 — Meu Busão).")
-    parser.add_argument("--city", help="Executar apenas uma capital (poa, cwb, rj).")
+    all_cities = ["poa", "cwb", "rj"] + list(GEOREDUS_CAPITALS.keys())
+    parser = argparse.ArgumentParser(description="Sincroniza e exporta capitais e grandes polos brasileiros — Meu Busão.")
+    parser.add_argument("--city", help=f"Executar apenas uma cidade ({', '.join(all_cities)}).")
     parser.add_argument("--force", action="store_true", help="Ignorar cache local.")
     args = parser.parse_args()
 
-    targets = [args.city.strip().lower()] if args.city else ["poa", "cwb", "rj"]
+    targets = [args.city.strip().lower()] if args.city else all_cities
     os.makedirs(DIST_CITIES_DIR, exist_ok=True)
 
     failed = []
@@ -554,14 +653,16 @@ def main():
                 build_curitiba(force=args.force)
             elif cid == "rj":
                 build_rio(force=args.force)
+            elif cid in GEOREDUS_CAPITALS:
+                build_gtfs_city(cid, GEOREDUS_CAPITALS[cid], force=args.force)
             else:
-                print(f"[aviso] Capital desconhecida: {cid}")
+                print(f"[aviso] Capital/cidade desconhecida: {cid}")
         except Exception as exc:
             failed.append(cid)
             print(f"[erro] Falha ao sincronizar '{cid}': {exc}", file=sys.stderr)
 
     if failed:
-        print(f"[resumo] Capitais com erro (demais preservadas): {', '.join(failed)}", file=sys.stderr)
+        print(f"[resumo] Cidades com erro (demais preservadas): {', '.join(failed)}", file=sys.stderr)
         sys.exit(1 if args.city else 0)
 
 

@@ -1134,6 +1134,202 @@ MG_CITY_NEWS_META = {
             },
         ],
     },
+    "sp": {
+        "source_name": "SPTrans / Prefeitura de SP",
+        "source_url": "https://www.sptrans.com.br/noticias/",
+        "fallback": [
+            {
+                "id": "sp-sptrans-quadro",
+                "title": "Linhas municipais e horários oficiais de São Paulo (SPTrans)",
+                "summary": "Consulte itinerários, paradas e quadros de horários das linhas de ônibus municipais da SPTrans integrados ao Bilhete Único.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "SPTrans",
+                "source": "SPTrans / Prefeitura de SP",
+                "url": "https://www.sptrans.com.br/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "sp-156-canal",
+                "title": "Atendimento, desvios e sugestões pelo Portal SP156",
+                "summary": "Canal oficial da Prefeitura de São Paulo para registrar ocorrências, elogios e solicitações sobre o transporte coletivo.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "SP156",
+                "source": "Prefeitura de SP",
+                "url": "https://sp156.prefeitura.sp.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "ssa": {
+        "source_name": "SEMOB / Prefeitura de Salvador",
+        "source_url": "https://mobilidade.salvador.ba.gov.br/",
+        "fallback": [
+            {
+                "id": "ssa-semob-quadro",
+                "title": "Horários e itinerários das linhas de ônibus e BRT de Salvador (SEMOB)",
+                "summary": "Base oficial de linhas urbanas e corredores BRT operados sob gestão da Secretaria Municipal de Mobilidade de Salvador.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "SEMOB / Salvador",
+                "source": "SEMOB / Integra",
+                "url": "https://mobilidade.salvador.ba.gov.br/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "ssa-fala-salvador",
+                "title": "Registre ocorrências sobre transporte pelo Fala Salvador 156",
+                "summary": "Ouvidoria oficial da Prefeitura de Salvador para reclamações, sugestões e informações de mobilidade urbana.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "Fala Salvador 156",
+                "source": "Pref. de Salvador",
+                "url": "https://falasalvador.ba.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "for": {
+        "source_name": "ETUFOR / Prefeitura de Fortaleza",
+        "source_url": "https://www.fortaleza.ce.gov.br/noticias",
+        "fallback": [
+            {
+                "id": "for-etufor-quadro",
+                "title": "Linhas, terminais e horários oficiais de Fortaleza (ETUFOR)",
+                "summary": "Consulte as linhas municipais integradas aos terminais e ao Bilhete Único de Fortaleza com horários de dias úteis, sábados e domingos.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "ETUFOR",
+                "source": "ETUFOR / Fortaleza",
+                "url": "https://www.fortaleza.ce.gov.br/institucional/a-secretaria-329",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "for-156-canal",
+                "title": "Ouvidoria e Central 156 para transporte coletivo em Fortaleza",
+                "summary": "Envie solicitações, denúncias e sugestões diretamente à Prefeitura de Fortaleza pelos canais oficiais.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "Central 156",
+                "source": "Pref. de Fortaleza",
+                "url": "https://central156.fortaleza.ce.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "mcz": {
+        "source_name": "DMTT / Prefeitura de Maceió",
+        "source_url": "https://maceio.al.gov.br/noticias/dmtt",
+        "fallback": [
+            {
+                "id": "mcz-dmtt-quadro",
+                "title": "Horários e itinerários das linhas de ônibus de Maceió (DMTT)",
+                "summary": "Linhas urbanas do Sistema Integrado de Mobilidade de Maceió (SIMM), integradas ao cartão Vamu Cidadão.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "DMTT / Maceió",
+                "source": "DMTT / Maceió",
+                "url": "https://maceio.al.gov.br/secretarias-e-orgaos/dmtt",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "mcz-ouvidoria",
+                "title": "Atendimento e ocorrências de transporte na Ouvidoria de Maceió",
+                "summary": "Registre sugestões e reclamações sobre linhas, horários e trânsito diretamente no portal oficial da prefeitura.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "Ouvidoria Maceió",
+                "source": "Pref. de Maceió",
+                "url": "https://maceio.al.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "slz": {
+        "source_name": "SMTT / Prefeitura de São Luís",
+        "source_url": "https://www.saoluis.ma.gov.br/smtt",
+        "fallback": [
+            {
+                "id": "slz-smtt-quadro",
+                "title": "Horários e terminais de integração de São Luís (SMTT)",
+                "summary": "Consulte linhas urbanas e alimentadoras integradas aos terminais Praia Grande, Cohama, Cohab, São Cristóvão e Distrito.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "SMTT / São Luís",
+                "source": "SMTT / São Luís",
+                "url": "https://www.saoluis.ma.gov.br/smtt",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "slz-ouvidoria",
+                "title": "Central de atendimento e ocorrências de São Luís (SMTT / 156)",
+                "summary": "Acompanhe comunicados oficiais e registre demandas sobre o transporte coletivo junto à Prefeitura de São Luís.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "Pref. São Luís",
+                "source": "Pref. de São Luís",
+                "url": "https://www.saoluis.ma.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "campinas": {
+        "source_name": "EMDEC / Prefeitura de Campinas",
+        "source_url": "https://www.emdec.com.br/",
+        "fallback": [
+            {
+                "id": "cps-emdec-quadro",
+                "title": "Horários, linhas e corredores BRT de Campinas (EMDEC)",
+                "summary": "Consulte as linhas municipais do sistema InterCamp integradas ao Bilhete Único e aos terminais urbanos.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "EMDEC / Campinas",
+                "source": "EMDEC / Campinas",
+                "url": "https://www.emdec.com.br/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "cps-118-canal",
+                "title": "Canal oficial EMDEC (118) para dúvidas, desvios e reclamações",
+                "summary": "Atendimento da Prefeitura de Campinas sobre horários, itinerários e operação dos ônibus municipais.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "EMDEC 118",
+                "source": "EMDEC / Campinas",
+                "url": "https://www.emdec.com.br/fale-conosco/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
+    "niteroi": {
+        "source_name": "SMU / NitTrans / Pref. de Niterói",
+        "source_url": "https://nittrans.niteroi.rj.gov.br/",
+        "fallback": [
+            {
+                "id": "nit-nittrans-quadro",
+                "title": "Horários e itinerários das linhas municipais de Niterói (NitTrans)",
+                "summary": "Consulte rotas e saídas urbanas com integração ao Bilhete Único Niterói e aos principais terminais da cidade.",
+                "published_at": "2026-12-28T09:00:00-03:00",
+                "published_label": "NitTrans",
+                "source": "SMU / NitTrans",
+                "url": "https://nittrans.niteroi.rj.gov.br/",
+                "urgent": False,
+                "category": "Quadro de Horários",
+            },
+            {
+                "id": "nit-colab-ouvidoria",
+                "title": "Ouvidoria e ocorrências de trânsito e ônibus em Niterói",
+                "summary": "Envie solicitações, reclamações e acompanhe alterações viárias diretamente nos canais oficiais da Prefeitura de Niterói.",
+                "published_at": "2026-12-27T09:00:00-03:00",
+                "published_label": "Pref. de Niterói",
+                "source": "Pref. de Niterói",
+                "url": "https://niteroi.rj.gov.br/",
+                "urgent": False,
+                "category": "Comunicado Oficial",
+            },
+        ],
+    },
 }
 
 
@@ -1339,6 +1535,91 @@ def fetch_official_news(city_id: str = "bh"):
                 timeout=8,
             )
             live = bool(items)
+        elif city_key == "sp":
+            items = scrape_google_news_rss(
+                query='"SPTrans" (onibus OR linha OR terminal OR corredor OR tarifa OR "Bilhete Único" OR desvio)',
+                source_label="SPTrans / Prefeitura de SP",
+                id_prefix="sp",
+                required_keywords=("sptrans", "onibus", "corredor", "bilhete", "terminal", "desvio", "linha", "tarifa", "transporte", "mobilidade"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de São Paulo", " - SPTrans", " | SPTrans"),
+                max_items=12,
+                timeout=8,
+            )
+            items = [it for it in items if len(it.get("title", "")) >= 18]
+            live = bool(items)
+        elif city_key == "ssa":
+            items = scrape_google_news_rss(
+                query="(site:salvador.ba.gov.br OR site:mobilidade.salvador.ba.gov.br) (semob OR onibus OR brt OR transporte OR transalvador OR interdicao OR linha)",
+                source_label="SEMOB / Pref. Salvador",
+                id_prefix="ssa",
+                required_keywords=("semob", "onibus", "brt", "transporte", "transalvador", "interdi", "linha", "tarifa", "mobilidade", "desvio"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Salvador", " - SEMOB"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "for":
+            items = scrape_google_news_rss(
+                query="site:fortaleza.ce.gov.br (etufor OR onibus OR transporte OR terminal OR bilhete unico OR linha OR desvio)",
+                source_label="ETUFOR / Pref. Fortaleza",
+                id_prefix="for",
+                required_keywords=("etufor", "onibus", "transporte", "terminal", "bilhete", "linha", "desvio", "tarifa", "mobilidade", "transito"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Fortaleza", " - ETUFOR"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "mcz":
+            items = scrape_google_news_rss(
+                query="site:maceio.al.gov.br (dmtt OR onibus OR transporte OR vamu OR terminal OR transito OR linha)",
+                source_label="DMTT / Pref. Maceió",
+                id_prefix="mcz",
+                required_keywords=("dmtt", "smtt", "onibus", "transporte", "vamu", "terminal", "transito", "linha", "tarifa", "mobilidade", "desvio"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de Maceió", " - DMTT"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "slz":
+            items = scrape_google_news_rss(
+                query='"São Luís" (SMTT OR onibus OR "transporte público" OR "transporte coletivo" OR terminal)',
+                source_label="SMTT / Pref. São Luís",
+                id_prefix="slz",
+                required_keywords=("smtt", "onibus", "transporte", "terminal", "integracao", "transito", "linha", "tarifa", "mobilidade", "desvio"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura de São Luís", " - SMTT"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "campinas":
+            items = scrape_google_news_rss(
+                query="(site:emdec.com.br OR site:campinas.sp.gov.br) (emdec OR onibus OR brt OR transporte OR linha OR terminal OR desvio)",
+                source_label="EMDEC / Pref. Campinas",
+                id_prefix="cps",
+                required_keywords=("emdec", "onibus", "brt", "transporte", "linha", "terminal", "desvio", "tarifa", "mobilidade", "transito"),
+                min_year=2025,
+                strip_suffixes=(" - EMDEC", " - Prefeitura de Campinas"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
+        elif city_key == "niteroi":
+            items = scrape_google_news_rss(
+                query='"Niterói" (NitTrans OR onibus OR "transporte público" OR "Bilhete Único")',
+                source_label="SMU / NitTrans",
+                id_prefix="nit",
+                required_keywords=("niteroi", "nittrans", "onibus", "transporte", "bilhete"),
+                min_year=2025,
+                strip_suffixes=(" - Prefeitura Municipal de Niterói", " - Prefeitura de Niterói", " - NitTrans"),
+                max_items=12,
+                timeout=8,
+            )
+            live = bool(items)
     except Exception:
         items = []
         live = False
@@ -1362,7 +1643,7 @@ if __name__ == "__main__":
     for cid in (
         "bh", "rmbh", "contagem", "juizdefora", "uberlandia", "betim", "montesclaros",
         "uberaba", "governadorvaladares", "divinopolis", "setelagoas", "ipatinga",
-        "poa", "cwb", "rj",
+        "poa", "cwb", "rj", "sp", "ssa", "for", "mcz", "slz", "campinas", "niteroi",
     ):
         out = fetch_official_news(cid)
         top = out["items"][0]["title"][:75] if out["items"] else "(vazio)"
